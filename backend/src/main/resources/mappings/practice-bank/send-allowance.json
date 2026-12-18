@@ -1,0 +1,15 @@
+{
+  "appId": "practice-bank",
+  "scenarioId": "send-allowance",
+  "steps": [
+    { "intentKey": "id-check-info", "screen": "intro", "elementKey": "intro-next" },
+    { "intentKey": "login", "screen": "login", "elementKey": "login-pin" },
+    { "intentKey": "open-transfer", "screen": "home", "elementKey": "home-send" },
+    { "intentKey": "select-bank", "screen": "recipient", "elementKey": "bank-saessak" },
+    { "intentKey": "enter-account", "screen": "recipient", "elementKey": "account-input", "submitElementKey": "recipient-next" },
+    { "intentKey": "enter-amount", "screen": "amount", "elementKey": "amount-input", "submitElementKey": "amount-next" },
+    { "intentKey": "confirm", "screen": "confirm", "elementKey": "confirm-send" },
+    { "intentKey": "enter-pin", "screen": "pin", "elementKey": "transfer-pin" },
+    { "intentKey": "check-done", "screen": "done", "elementKey": "done-ok" }
+  ]
+}
