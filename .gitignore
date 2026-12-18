@@ -1,0 +1,11 @@
+node_modules/
+.next/
+backend/build/
+backend/.gradle/
+.env*
+!.env.example
+.omc/
+.superpowers/
+.claude/
+CLAUDE.md
+AGENTS.md
