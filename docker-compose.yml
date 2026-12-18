@@ -1,0 +1,9 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: firststep
+      POSTGRES_USER: firststep
+      POSTGRES_PASSWORD: firststep
+    ports:
+      - "5432:5432"

@@ -1,0 +1,16 @@
+spring:
+  application:
+    name: firststep
+  datasource:
+    url: jdbc:postgresql://localhost:5432/firststep
+    username: firststep
+    password: firststep
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+app:
+  admin-token: ${ADMIN_TOKEN:dev-admin}
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
