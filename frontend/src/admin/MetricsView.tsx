@@ -1,19 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ADMIN_TOKEN_KEY, fetchMetrics, type ScenarioMetrics, type StepMetric } from "@/lib/adminApi";
-import { ApiError } from "@/lib/api";
+import { useState } from "react";
+import { fetchMetrics, type ScenarioMetrics, type StepMetric } from "@/lib/adminApi";
+import { AdminGate } from "./AdminGate";
 
 const SCENARIO_ID = "send-allowance";
 const APP_ID = "practice-bank";
-const TOKEN_KEY = ADMIN_TOKEN_KEY;
-
-type Status =
-  | { kind: "idle" }
-  | { kind: "loading" }
-  | { kind: "ready"; metrics: ScenarioMetrics }
-  | { kind: "unauthorized" }
-  | { kind: "failed" };
 
 /** Share of people who started a step but did not finish it. null when nobody reached it. */
 export function dropOff(step: StepMetric): number | null {
@@ -36,42 +28,12 @@ function worstStep(steps: StepMetric[]): number {
   return worst;
 }
 
-/** Fetches with this token and says what to show. Remembers a working token, forgets a rejected one. */
-async function resolveStatus(token: string): Promise<Status> {
-  try {
-    const metrics = await fetchMetrics(SCENARIO_ID, APP_ID, token);
-    sessionStorage.setItem(TOKEN_KEY, token);
-    return { kind: "ready", metrics };
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 401) {
-      sessionStorage.removeItem(TOKEN_KEY);
-      return { kind: "unauthorized" };
-    }
-    return { kind: "failed" };
-  }
-}
-
 export function MetricsView() {
-  const [token, setToken] = useState("");
-  const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const [metrics, setMetrics] = useState<ScenarioMetrics | null>(null);
 
-  const load = (value: string) => {
-    setStatus({ kind: "loading" });
-    void resolveStatus(value).then(setStatus);
+  const check = async (token: string) => {
+    setMetrics(await fetchMetrics(SCENARIO_ID, APP_ID, token));
   };
-
-  // The token lives only for this browser tab session; reopen the tab and it is gone.
-  useEffect(() => {
-    const saved = sessionStorage.getItem(TOKEN_KEY);
-    if (!saved) return;
-    let cancelled = false;
-    void resolveStatus(saved).then((next) => {
-      if (!cancelled) setStatus(next);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-6 text-stone-900">
@@ -80,49 +42,22 @@ export function MetricsView() {
         <p className="text-stone-600">연습은행(practice-bank) · 익명 측정 데이터</p>
       </header>
 
-      <form
-        className="flex flex-wrap items-end gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (token.trim()) load(token.trim());
-        }}
-      >
-        <label className="flex flex-col gap-1 text-sm font-bold">
-          관리 토큰
-          <input
-            type="password"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            autoComplete="off"
-            className="min-h-11 rounded-lg border-2 border-stone-300 bg-white px-3 text-base font-normal"
-          />
-        </label>
-        <button type="submit" className="min-h-11 rounded-lg bg-stone-900 px-5 font-bold text-white">
-          보기
-        </button>
-        {status.kind === "ready" && (
-          <button
-            type="button"
-            onClick={() => load(sessionStorage.getItem(TOKEN_KEY) ?? token)}
-            className="min-h-11 rounded-lg border-2 border-stone-300 px-5 font-bold"
-          >
-            새로고침
-          </button>
-        )}
-      </form>
-
-      {status.kind === "loading" && <p role="status">불러오는 중…</p>}
-      {status.kind === "unauthorized" && (
-        <p role="alert" className="font-bold text-red-700">
-          토큰을 확인해주세요
-        </p>
-      )}
-      {status.kind === "failed" && (
-        <p role="alert" className="font-bold text-red-700">
-          지표를 불러오지 못했어요. 백엔드가 켜져 있는지 확인해주세요.
-        </p>
-      )}
-      {status.kind === "ready" && <Report metrics={status.metrics} />}
+      <AdminGate check={check} failedText="지표를 불러오지 못했어요. 백엔드가 켜져 있는지 확인해주세요.">
+        {(_token, reload) =>
+          metrics && (
+            <>
+              <button
+                type="button"
+                onClick={reload}
+                className="min-h-11 self-start rounded-lg border-2 border-stone-300 px-5 font-bold"
+              >
+                새로고침
+              </button>
+              <Report metrics={metrics} />
+            </>
+          )
+        }
+      </AdminGate>
     </div>
   );
 }
