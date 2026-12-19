@@ -1,0 +1,17 @@
+{
+  "id": "send-allowance",
+  "title": "손주에게 용돈 보내기",
+  "stages": [
+    [{ "key": "id-check-info", "guideText": "진짜 은행 앱에선 처음에 신분증을 확인해요. 여기선 '다음'을 눌러보세요.", "moneyCritical": false, "completion": { "type": "tap" } }],
+    [{ "key": "login", "guideText": "연습 비밀번호 1234를 눌러 들어가요.", "moneyCritical": false, "completion": { "type": "value", "expected": "1234" } }],
+    [{ "key": "open-transfer", "guideText": "'보내기' 버튼을 눌러요.", "moneyCritical": false, "completion": { "type": "tap" } }],
+    [
+      { "key": "select-bank", "guideText": "받는 사람 은행을 골라요. 연습 카드에 적힌 '새싹은행'이에요.", "moneyCritical": true, "completion": { "type": "tap" } },
+      { "key": "enter-account", "guideText": "연습 카드의 계좌번호를 보고 그대로 눌러요.", "moneyCritical": true, "completion": { "type": "value", "expected": "32101234567" } },
+      { "key": "enter-amount", "guideText": "보낼 돈 50000원을 넣어요.", "moneyCritical": true, "completion": { "type": "value", "expected": "50000" } }
+    ],
+    [{ "key": "confirm", "guideText": "받는 사람과 금액이 맞는지 보고 '보내기'를 눌러요.", "moneyCritical": true, "completion": { "type": "tap" } }],
+    [{ "key": "enter-pin", "guideText": "연습 이체 비밀번호 5678을 눌러요.", "moneyCritical": true, "completion": { "type": "value", "expected": "5678" } }],
+    [{ "key": "check-done", "guideText": "다 보냈어요! '확인'을 눌러요.", "moneyCritical": false, "completion": { "type": "tap" } }]
+  ]
+}

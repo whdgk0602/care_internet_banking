@@ -1,0 +1,233 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { GuideProvider, useGuideState } from "./GuideProvider";
+import { createGuideMachine } from "./guideMachine";
+import type { ResolvedStep } from "./resolveSteps";
+import type { GuideMode } from "./types";
+
+function step(
+  key: string,
+  text: string,
+  completion: ResolvedStep["intent"]["completion"] = { type: "tap" },
+): ResolvedStep {
+  return {
+    intent: { key, guideText: text, moneyCritical: false, completion },
+    screen: "s",
+    elementKey: key,
+    submitElementKey: null,
+  };
+}
+
+function makeMachine(mode: GuideMode = "guide", steps?: ResolvedStep[]) {
+  const machine = createGuideMachine({
+    steps: steps ?? [step("start", "시작 버튼을 눌러요"), step("send", "보내기 버튼을 눌러요")],
+    mode,
+    emit: () => {},
+  });
+  const onTap = vi.spyOn(machine, "onTap");
+  const onValue = vi.spyOn(machine, "onValue");
+  return { machine, onTap, onValue };
+}
+
+/** A tiny two-screen app: the second screen's button only exists after "start" is pressed. */
+function TwoScreenApp({ onOther = () => {} }: { onOther?: () => void }) {
+  const [screenName, setScreenName] = useState<"first" | "second">("first");
+  return (
+    <div>
+      {screenName === "first" ? (
+        <button data-guide-key="start" onClick={() => setScreenName("second")}>
+          시작
+        </button>
+      ) : (
+        <button data-guide-key="send">보내기</button>
+      )}
+      <button data-guide-key="other" onClick={onOther}>
+        다른 버튼
+      </button>
+      <p>그냥 글자</p>
+    </div>
+  );
+}
+
+describe("GuideProvider", () => {
+  it("shows the first step's bubble in guide mode", () => {
+    const { machine } = makeMachine();
+    render(
+      <GuideProvider machine={machine}>
+        <TwoScreenApp />
+      </GuideProvider>,
+    );
+
+    expect(screen.getByText("시작 버튼을 눌러요")).toBeInTheDocument();
+  });
+
+  it("passes the tapped key to the machine and moves to the next bubble", () => {
+    const { machine, onTap } = makeMachine();
+    render(
+      <GuideProvider machine={machine}>
+        <TwoScreenApp />
+      </GuideProvider>,
+    );
+
+    fireEvent.click(screen.getByText("시작"));
+
+    expect(onTap).toHaveBeenCalledWith("start");
+    expect(screen.getByText("보내기 버튼을 눌러요")).toBeInTheDocument();
+  });
+
+  it("draws no bubble until the next target exists, then shows it", async () => {
+    const { machine } = makeMachine("guide", [step("start", "시작 버튼을 눌러요"), step("late", "늦게 나온 버튼")]);
+    function LateApp() {
+      const [shown, setShown] = useState(false);
+      return (
+        <div>
+          <button data-guide-key="start">시작</button>
+          {shown && <button data-guide-key="late">늦게</button>}
+          <button data-guide-ui="" onClick={() => setShown(true)}>
+            나타내기
+          </button>
+        </div>
+      );
+    }
+    render(
+      <GuideProvider machine={machine}>
+        <LateApp />
+      </GuideProvider>,
+    );
+
+    fireEvent.click(screen.getByText("시작"));
+    expect(screen.queryByText("늦게 나온 버튼")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("나타내기"));
+    expect(await screen.findByText("늦게 나온 버튼")).toBeInTheDocument();
+  });
+
+  it("turns an overlay click into a wrong tap", () => {
+    const { machine, onTap } = makeMachine();
+    render(
+      <GuideProvider machine={machine}>
+        <TwoScreenApp />
+      </GuideProvider>,
+    );
+
+    fireEvent.click(screen.getAllByTestId("guide-overlay")[0]);
+
+    expect(onTap).toHaveBeenCalledWith(null);
+    expect(machine.state().index).toBe(0);
+  });
+
+  it("blocks a non-target button in guide mode and records it as a wrong tap", () => {
+    const { machine, onTap } = makeMachine();
+    const onOther = vi.fn();
+    render(
+      <GuideProvider machine={machine}>
+        <TwoScreenApp onOther={onOther} />
+      </GuideProvider>,
+    );
+
+    fireEvent.click(screen.getByText("다른 버튼"));
+
+    expect(onOther).not.toHaveBeenCalled();
+    expect(onTap).toHaveBeenCalledWith("other");
+  });
+
+  it("ignores clicks on empty space and inside the guide UI", () => {
+    const { machine, onTap } = makeMachine();
+    render(
+      <GuideProvider machine={machine}>
+        <TwoScreenApp />
+      </GuideProvider>,
+    );
+
+    fireEvent.click(screen.getByText("그냥 글자"));
+    fireEvent.click(screen.getByRole("button", { name: "다시 보기" }));
+
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it("hides the bubble in solo mode until help is asked for", () => {
+    const { machine } = makeMachine("solo");
+    render(
+      <GuideProvider machine={machine}>
+        <TwoScreenApp />
+      </GuideProvider>,
+    );
+    expect(screen.queryByText("시작 버튼을 눌러요")).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId("guide-overlay")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "도와주세요" }));
+
+    expect(screen.getByText("시작 버튼을 눌러요")).toBeInTheDocument();
+  });
+
+  it("lets a solo user go back to guide mode", () => {
+    const { machine } = makeMachine("solo");
+    render(
+      <GuideProvider machine={machine}>
+        <TwoScreenApp />
+      </GuideProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "가이드로 돌아가기" }));
+
+    expect(machine.state().mode).toBe("guide");
+    expect(screen.getByText("시작 버튼을 눌러요")).toBeInTheDocument();
+  });
+
+  it("reads data-guide-value after a click and reports it to the machine", async () => {
+    const { machine, onValue } = makeMachine("guide", [
+      step("pin", "비밀번호 5678을 눌러요", { type: "value", expected: "5678" }),
+    ]);
+    function PinPad() {
+      const [pin, setPin] = useState("567");
+      return (
+        <div data-guide-key="pin" data-guide-value={pin}>
+          <button onClick={() => setPin((p) => p + "8")}>8</button>
+        </div>
+      );
+    }
+    render(
+      <GuideProvider machine={machine}>
+        <PinPad />
+      </GuideProvider>,
+    );
+
+    fireEvent.click(screen.getByText("8"));
+
+    await waitFor(() => expect(onValue).toHaveBeenCalledWith("pin", "5678"));
+    expect(machine.state().completed).toBe(true);
+  });
+
+  it("reads an input's value on input events", async () => {
+    const { machine, onValue } = makeMachine("guide", [
+      step("amount", "금액을 넣어요", { type: "value", expected: "50000" }),
+    ]);
+    render(
+      <GuideProvider machine={machine}>
+        <input data-guide-key="amount" aria-label="금액" defaultValue="" />
+      </GuideProvider>,
+    );
+
+    fireEvent.input(screen.getByLabelText("금액"), { target: { value: "50,000" } });
+
+    await waitFor(() => expect(onValue).toHaveBeenCalledWith("amount", "50,000"));
+  });
+
+  it("exposes the machine state through useGuideState", () => {
+    const { machine } = makeMachine();
+    function Probe() {
+      return <span>단계 {useGuideState().index}</span>;
+    }
+    render(
+      <GuideProvider machine={machine}>
+        <TwoScreenApp />
+        <Probe />
+      </GuideProvider>,
+    );
+
+    act(() => machine.onTap("start"));
+
+    expect(screen.getByText("단계 1")).toBeInTheDocument();
+  });
+});

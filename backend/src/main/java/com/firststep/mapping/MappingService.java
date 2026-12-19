@@ -1,0 +1,64 @@
+package com.firststep.mapping;
+
+import java.util.List;
+import java.util.Optional;
+
+import com.firststep.scenario.Scenario;
+import com.firststep.scenario.ScenarioRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+
+@Service
+public class MappingService {
+
+    private static final TypeReference<List<MappingStep>> STEP_LIST = new TypeReference<>() { };
+
+    private final AppMappingRepository repository;
+    private final ScenarioRepository scenarios;
+    private final MappingValidator validator;
+    private final JsonMapper jsonMapper;
+
+    public MappingService(AppMappingRepository repository, ScenarioRepository scenarios,
+                          MappingValidator validator, JsonMapper jsonMapper) {
+        this.repository = repository;
+        this.scenarios = scenarios;
+        this.validator = validator;
+        this.jsonMapper = jsonMapper;
+    }
+
+    @Transactional
+    public AppMapping createDraft(String appId, String scenarioId, List<MappingStep> steps, MappingSource source) {
+        Scenario scenario = scenarios.find(scenarioId)
+                .orElseThrow(() -> new NotFoundException("Unknown scenario: " + scenarioId));
+        List<MappingStep> safeSteps = steps == null ? List.of() : steps;
+        List<String> errors = validator.validate(scenario, safeSteps);
+        if (errors.isEmpty() && safeSteps.isEmpty()) {
+            errors = List.of("Mapping has no steps");
+        }
+        if (!errors.isEmpty()) {
+            throw new InvalidMappingException(errors);
+        }
+        return repository.save(new AppMapping(appId, scenarioId, jsonMapper.writeValueAsString(safeSteps), source));
+    }
+
+    @Transactional
+    public AppMapping approve(long id) {
+        AppMapping mapping = repository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Unknown mapping: " + id));
+        repository.findByAppIdAndScenarioIdAndStatus(mapping.getAppId(), mapping.getScenarioId(), MappingStatus.APPROVED)
+                .forEach(AppMapping::retire);
+        mapping.approve();
+        return mapping;
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<AppMapping> findApproved(String appId, String scenarioId) {
+        return repository.findFirstByAppIdAndScenarioIdAndStatus(appId, scenarioId, MappingStatus.APPROVED);
+    }
+
+    public List<MappingStep> stepsOf(AppMapping mapping) {
+        return jsonMapper.readValue(mapping.getStepsJson(), STEP_LIST);
+    }
+}
