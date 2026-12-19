@@ -11,6 +11,7 @@ spring:
     open-in-view: false
 
 app:
-  admin-token: ${ADMIN_TOKEN:dev-admin}
+  # No default: the app refuses to start without ADMIN_TOKEN outside the dev and test profiles.
+  admin-token: ${ADMIN_TOKEN:}
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:3000}

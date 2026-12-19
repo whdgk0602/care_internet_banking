@@ -3,6 +3,7 @@ package com.firststep.mapping;
 import java.util.List;
 import java.util.Map;
 
+import com.firststep.common.AdminOnly;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -34,6 +35,7 @@ public class MappingController {
                 .map(m -> new MappingView(m.getId(), m.getAppId(), m.getScenarioId(), service.stepsOf(m), m.getSource())));
     }
 
+    @AdminOnly
     @PostMapping("/api/apps/{appId}/scenarios/{scenarioId}/mappings")
     @ResponseStatus(HttpStatus.CREATED)
     public StatusView create(@PathVariable String appId, @PathVariable String scenarioId,
@@ -43,6 +45,7 @@ public class MappingController {
         return new StatusView(mapping.getId(), mapping.getStatus());
     }
 
+    @AdminOnly
     @PostMapping("/api/mappings/{id}/approve")
     public StatusView approve(@PathVariable long id) {
         AppMapping mapping = service.approve(id);

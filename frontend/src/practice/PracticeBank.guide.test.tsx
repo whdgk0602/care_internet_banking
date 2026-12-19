@@ -55,7 +55,7 @@ describe("PracticeBank with the guide module", () => {
     expect(events.filter((e) => e.type === "step_completed").map((e) => e.intentKey)).toEqual(
       steps.map((s) => s.intent.key),
     );
-  });
+  }, 15000); // nine screens of userEvent typing: close to the 5s default under CPU load (review finding M4)
 
   it("blocks a decoy button in guide mode and records one wrong tap", async () => {
     const user = userEvent.setup();

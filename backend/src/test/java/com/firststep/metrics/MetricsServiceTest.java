@@ -76,6 +76,31 @@ class MetricsServiceTest {
     }
 
     @Test
+    void soloRunThatWentBackToTheGuideCountsAsHelped() {
+        // Review finding I1: "가이드로 돌아가기" emits no event; later events carry mode "guide".
+        UUID run = UUID.randomUUID();
+        save(run, "solo", "run_started", null, null);
+        save(run, "solo", "step_started", "id-check-info", null);
+        save(run, "guide", "step_completed", "id-check-info", null);
+        save(run, "guide", "scenario_completed", null, null);
+
+        ScenarioMetrics m = metrics.compute(SCENARIO, APP);
+
+        assertThat(m.soloCompletedWithoutHelp()).isZero();
+        assertThat(m.soloCompletedWithHelp()).isEqualTo(1);
+        assertThat(m.guideCompleted()).isZero();
+    }
+
+    @Test
+    void runModeComesFromRunStartedNotFromWhicheverEventIsFirst() {
+        UUID run = UUID.randomUUID();
+        save(run, "guide", "scenario_completed", null, null); // stored before run_started
+        save(run, "guide", "run_started", null, null);
+
+        assertThat(metrics.compute(SCENARIO, APP).guideCompleted()).isEqualTo(1);
+    }
+
+    @Test
     void duplicateCompletionInOneRunCountsOnce() {
         run("guide", "run_started", "scenario_completed", "scenario_completed");
         assertThat(metrics.compute(SCENARIO, APP).guideCompleted()).isEqualTo(1);

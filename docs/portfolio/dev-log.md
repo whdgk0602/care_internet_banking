@@ -21,6 +21,9 @@
 | 5 | 가이드 엔진 로직 (단계 진행 · 잘못 누름 · 이벤트 큐) | 프론트 44 | `41abdb8` |
 | 6 | 가이드 모듈 UI (끼워 넣는 코치마크 · 오버레이) | 프론트 55 | `f87f15b` |
 | 7 | 연습은행 화면 (송금 9단계 · 숫자 패드 · 연습 카드) | 프론트 64 | `d23d650` |
+| 8 | 전체 흐름 · 초대 링크 · 마지막 질문 + 실제 브라우저 검증 | 프론트 77 · 백엔드 40 | `59d0b47` |
+| 9 | 지표 화면 + 관리 API의 CORS 결함 수정 | 프론트 86 · 백엔드 43 | `51b30ff` |
+| 10 | 브랜치 전체 리뷰 반영 (관리 토큰 우회 등 8건) | 프론트 88 · 백엔드 57 | (다음 작업 때 기입) |
 
 **기술 스택:** Java 17 · Spring Boot 4.2 · Spring Data JPA · Flyway · PostgreSQL 16 (Docker) · H2(테스트) · Next.js 16 · TypeScript · Tailwind · Vitest · Testing Library
 
@@ -381,9 +384,214 @@ expect(events.filter((e) => e.type === "step_completed").map((e) => e.intentKey)
 
 ---
 
+## 8. 전체 흐름 · 초대 링크 · 마지막 질문 + 실제 브라우저 검증
+
+### 무엇을 했나
+- `/` 첫 화면, `/invite` 손주용 링크 만들기, `/practice?name=민수[&guide=off]` 연습.
+- `PracticeFlow`: 불러오기 → **가이드 따라 하기** → "이번엔 혼자 해볼까요?" → **혼자 해보기** → "진짜 은행 앱에서도 해보시겠어요?"(예 / 아직은 / 모르겠어요) → 고맙습니다.
+- 회차(run)마다 새 runId, 새 상태 기계, 새 이벤트 큐. 새로고침하면 처음부터(진행 상태를 저장하지 않음).
+- 불러오기 실패 → "잠시 후 다시 열어주세요" + `다시 시도`. 이벤트 전송이 전부 실패해도 연습은 끝까지 진행.
+- 중간에 나가면(탭 닫기 또는 앱 안에서 다른 페이지로 이동) `abandoned` 기록 후 남은 이벤트 전송. 한 회차에 한 번만.
+- 테스트 13개 추가(누적 프론트 77개). **실제 서버(Spring + PostgreSQL) + 실제 브라우저로 가이드 → 혼자 해보기 → 질문까지 끝까지 진행**하고, 지표 API로 기록을 확인했다.
+
+### 실제 브라우저에서 발견하고 고친 것 (테스트로는 못 잡은 것)
+| 발견 | 원인 | 조치 |
+|---|---|---|
+| Next 16 경고: 쿼리 읽기가 페이지 미리 만들기를 막음 | `searchParams`를 `Suspense` 밖에서 `await` | 쿼리를 읽는 부분만 `Suspense`로 감싸고 "준비하고 있어요" 화면 |
+| 연습 화면이 좁게 쪼그라듦 | `body`가 flex 컨테이너라 `mx-auto` 상자가 내용 크기로 줄어듦 | `w-full` 추가 |
+| **계좌번호 단계에서 말풍선이 연습 카드를 가림** | 아래 공간이 없어 말풍선이 위로 가며 카드 위에 겹침 | 안내 문구 자체에 계좌번호를 넣음 ("연습 카드의 계좌번호 321-0123-4567을 그대로 눌러요") |
+| 값을 다 넣어도 말풍선은 "계좌번호를 눌러요" 그대로 | 강조만 '다음'으로 옮겨가고 문구는 그대로 | "잘 넣었어요! 이제 '다음'을 눌러요." — 버튼의 실제 글자를 읽고 을/를까지 맞춤 |
+| 혼자 해보기에서 도움을 눌러도 어디를 누를지 표시 없음 | 노란 테두리를 가이드 모드에서만 그림 | 도움 요청 시에도 테두리 표시(화면은 어둡게 하지 않음) |
+| 혼자 해보기 하단 바가 창 전체 폭 | 폭 제한 없음 | 연습 화면 폭(max-w-md)에 맞춤 |
+| 화면이 바뀌어도 스크롤 위치가 남음 | SPA 화면 전환 | 화면이 바뀌면 맨 위로 |
+
+### 실제 측정 결과 (브라우저로 한 번씩 진행한 뒤 지표 API)
+```json
+{ "guideCompleted": 1, "soloCompletedWithoutHelp": 0, "soloCompletedWithHelp": 1,
+  "steps": [{ "intentKey": "id-check-info", "wrongTaps": 1 }, { "intentKey": "open-transfer", "wrongTaps": 1 }, ...],
+  "answers": { "yes": 1, "not_yet": 0, "unsure": 0 } }
+```
+가이드 모드에서 어두운 곳을 누른 1회, 혼자 해보기에서 '거래내역'을 누른 1회가 정확히 해당 단계의 잘못 누름으로 잡혔다. 이름 "민수"는 어떤 이벤트에도 없다.
+
+### 핵심 코드
+```tsx
+// PracticeFlow.tsx — 회차마다 상태 기계 + 큐를 새로 만든다. 모드는 큐가 기계에게 그때그때 묻는다
+function startRun(steps: ResolvedStep[], mode: GuideMode): Run {
+  const runId = crypto.randomUUID();
+  let machine: GuideMachine | null = null;
+  const queue = createEventQueue({ sessionId: getSessionId(), runId, scenarioId, appId,
+    getMode: () => machine?.state().mode ?? mode });  // 혼자 하다 가이드로 돌아가면 그대로 기록
+  machine = createGuideMachine({ steps, mode, emit: (type, extra) => queue.push(type, extra) });
+  return { runId, machine, queue };
+}
+```
+```tsx
+// PracticeFlow.tsx — 탭을 닫든(pagehide) 앱 안에서 이동하든(unmount) 한 번만 "중간에 그만둠"
+useEffect(() => {
+  const exited = new WeakSet<Run>();
+  const onLeave = () => {
+    const current = runRef.current;
+    if (!current || exited.has(current)) return;
+    exited.add(current);
+    if (!current.machine.state().completed) current.queue.push("abandoned", { ... });
+    current.queue.flushOnExit();
+  };
+  window.addEventListener("pagehide", onLeave);
+  return () => { window.removeEventListener("pagehide", onLeave); onLeave(); };
+}, []);
+```
+```tsx
+// app/practice/page.tsx — Next 16: 쿼리는 Promise. Suspense 안에서만 읽어 나머지를 미리 만든다
+<Suspense fallback={<준비중 />}>
+  <PracticeFromQuery searchParams={props.searchParams} />
+</Suspense>
+```
+
+### 면접 포인트
+- **"테스트가 다 통과했는데 왜 브라우저로 또 확인했나?"** (가장 좋은 사례) → jsdom에는 화면 배치가 없다. 실제 브라우저에서 7가지 문제를 찾았고, 가장 중요한 것은 "말풍선이 어르신이 봐야 할 연습 카드를 가린다"였다. 자동 테스트는 기능이 맞는지를, 실제 화면 확인은 사람이 쓸 수 있는지를 검증한다. 둘은 대체 관계가 아니다.
+- **"말풍선이 카드를 가리는 문제를 왜 위치 계산이 아니라 문구로 풀었나?"** → 작은 휴대폰 화면에서는 어디에 두어도 무언가를 가린다. 그래서 가려질 정보를 말풍선 안으로 옮겼다. 계좌번호는 시나리오의 정답값(`expected`)과 이미 같은 값이라 시나리오 데이터에 넣는 것이 자연스럽다. 화면 배치 문제를 콘텐츠 설계로 푼 기획 판단이다.
+- **"테스트 실패에서 실제 버그를 찾은 사례?"** → run이 2개여야 하는데 4개가 기록됐다. 원인은 앞 테스트의 화면이 사라진 뒤에도 이벤트 큐의 2초 타이머가 살아 있던 것. 테스트끼리 섞인 문제로 넘기지 않고 보니 실제 결함이었다: 앱 안에서 다른 페이지로 이동하면 `pagehide`가 일어나지 않아 남은 이벤트와 "중간에 그만둠"이 유실된다. unmount에서도 같은 처리를 하고, 중복 기록을 막는 테스트를 추가했다.
+- **"측정이 기획에 어떻게 쓰이나?"** → 이 서비스의 핵심 질문은 "가이드가 혼자 하기로 이어지는가"다. 그래서 지표를 가이드 완료 / 혼자 완료(도움 없이) / 혼자 완료(도움 받음)로 나눴고, 마지막 질문으로 "진짜 앱에서도 해볼 의향"을 받는다. 오프라인 교육이 전환 데이터를 남기지 못한다는 문제의식(기획 단계)에 대한 답이다.
+- **"초대 링크의 안전성?"** → 이름은 허용 목록(한글·영문 10자)만 통과하고, 위반 시 링크를 만들지 않는다. 연습 화면에서도 다시 검사해서(`parseInviteName`) 링크를 직접 고쳐도 `<script>` 같은 값은 "손주"로 바뀐다. 이름은 화면 텍스트로만 쓰이고 측정 데이터에는 없다(테스트로 확인).
+- **"새 Next.js 버전을 어떻게 다뤘나?"** → 학습 데이터보다 새 버전이라 설치된 패키지의 공식 문서(`node_modules/next/dist/docs`)를 먼저 읽었다. `searchParams`가 Promise로 바뀐 것, 미리 만들기를 위해 `Suspense` 경계가 필요한 것을 문서와 개발 서버 경고로 확인하고 맞췄다.
+
+### 내린 결정
+- 가이드 회차를 마치고 다시 '가이드로' 돌아간 혼자 회차는 가이드 회차로 본다(완료 시점의 모드 기준).
+- `한 번 더 따라 하기`, 고맙습니다 화면의 `처음부터 다시 연습하기` 추가.
+- `PageProps<"/practice">` 대신 직접 타입: 개발 서버가 경로 타입을 생성하기 전에도 타입 검사가 통과하도록.
+- 흐름 테스트는 9단계를 실제 타이머로 진행하므로 제한 시간 20초.
+- 다크 모드 끔(고대비 흰 바탕 고정), `lang="ko"`.
+- "같은 단계 안 순서 바꾸기"(계좌번호 먼저 → 은행 나중)도 동작함을 확인하는 회귀 테스트 추가. 클릭마다 현재 단계의 값을 다시 읽기 때문에 이미 동작했고, 코드는 바꾸지 않았다.
+- 브라우저 창을 390px로 줄일 수 없어(크롬 창 제한) 연습 화면 최대 폭(448px) 기준으로 확인했다. 실제 휴대폰 확인은 배포 후 남은 과제.
+
+---
+
+## 9. 지표 화면 + 관리 API의 CORS 결함 수정
+
+### 무엇을 했나
+- `/admin/metrics`: 관리 토큰을 넣으면 지표를 보여준다. 토큰은 이 탭이 열려 있는 동안만 기억한다(`sessionStorage`).
+  - 숫자 카드: 시도 / 가이드 완료 / 혼자 완료(도움 없이) / 혼자 완료(도움 받고)
+  - 단계별 표: 시작, 완료, **이탈률(1 − 완료 ÷ 시작)**, 잘못 누름. 아무도 도달하지 않은 단계는 `-`.
+  - 이탈률이 가장 높은 단계에 **"가장 많이 멈춤" 배지**.
+  - 마지막 질문 응답 수(예 / 아직은 / 모르겠어요).
+- 토큰이 틀리면 "토큰을 확인해주세요"를 띄우고 저장된 토큰을 지운다. 서버가 꺼져 있으면 별도 안내.
+- **백엔드 결함 수정**: 토큰이 틀린 401 응답에 CORS 헤더가 없어서 브라우저가 응답을 읽지 못하던 문제(Task 3부터 있던 결함).
+- 테스트: 프론트 9개(누적 86), 백엔드 CORS 3개(누적 43). 실제 브라우저에서 틀린 토큰 → 안내, 맞는 토큰 → 지표 표시까지 확인.
+
+### 계획을 읽다가 찾은 결함: 401이 브라우저에 보이지 않는다
+- 관리 토큰 검사는 서블릿 필터(`AdminTokenFilter`)이고, Spring MVC의 CORS 처리는 그보다 안쪽(DispatcherServlet)에서 실행된다.
+- 그래서 토큰 검사가 401을 돌려주면 CORS 헤더가 붙기 전에 응답이 끝난다. 브라우저는 이 응답을 읽을 수 없어 "네트워크 오류"로만 보이고, 화면은 "토큰을 확인해주세요"를 띄울 수 없다.
+- `curl`로 401 응답에 `Access-Control-Allow-Origin`이 없는 것을 먼저 확인했고, 이것을 재현하는 테스트(RED)를 쓴 뒤 고쳤다.
+
+```java
+// ApiCorsFilter.java — CORS를 가장 먼저 실행되는 서블릿 필터로 옮긴다
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class ApiCorsFilter extends CorsFilter { ... }
+
+// AdminTokenFilter.java — 토큰 검사는 그 다음
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
+public class AdminTokenFilter extends OncePerRequestFilter { ... }
+```
+```java
+// CorsTest.java — 실패한 응답에도 CORS 헤더가 붙어야 브라우저가 읽을 수 있다
+mockMvc.perform(get("/api/metrics/...").header("Origin", ORIGIN).header("X-Admin-Token", "wrong"))
+       .andExpect(status().isUnauthorized())
+       .andExpect(header().string("Access-Control-Allow-Origin", ORIGIN));
+```
+
+### 핵심 코드 (프론트)
+```tsx
+// MetricsView.tsx — 이탈률과 "가장 많이 멈춘 단계"
+export function dropOff(step: StepMetric): number | null {
+  return step.started === 0 ? null : 1 - step.completed / step.started;  // 도달한 사람이 없으면 계산하지 않음
+}
+```
+```tsx
+// MetricsView.tsx — 상태를 돌려주기만 하는 순수 비동기 함수. effect에서는 Promise 콜백에서만 상태를 바꾼다
+async function resolveStatus(token: string): Promise<Status> {
+  try {
+    const metrics = await fetchMetrics(SCENARIO_ID, APP_ID, token);
+    sessionStorage.setItem(TOKEN_KEY, token);
+    return { kind: "ready", metrics };
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) { sessionStorage.removeItem(TOKEN_KEY); return { kind: "unauthorized" }; }
+    return { kind: "failed" };
+  }
+}
+```
+
+### 면접 포인트
+- **"CORS와 인증 필터 순서 문제를 설명해 보라"** (가장 좋은 사례) → 서버는 401을 정상적으로 보내고 있었고 `curl`이나 MockMvc로는 문제가 안 보였다. 브라우저만 CORS 헤더가 없는 응답을 막는다. 필터 실행 순서 때문에 생긴 결함이라, CORS를 가장 앞의 필터로 옮기고 순서를 명시했다. "실패 응답에도 CORS 헤더가 붙는가"를 테스트로 고정했다. 기능 테스트만으로는 보이지 않는, 브라우저와 서버 사이의 계약 문제다.
+- **"지표 화면에서 무엇을 보려고 했나?"** → 기획의 핵심 질문 두 가지. ① 어느 단계에서 가장 많이 멈추는가(이탈률 + 잘못 누름) → 안내 문구와 화면을 고칠 곳. ② 가이드가 혼자 하기로 이어지는가(가이드 완료 대비 혼자 완료, 도움 여부) → 서비스의 가치 검증. 숫자를 나열하는 대신 이 두 질문에 바로 답하도록 화면을 짰다.
+- **"강조를 왜 글자 배지로 했나?"** → 색만으로 표시하면 색각 이상이 있거나 흑백으로 인쇄하면 구분이 안 된다. "가장 많이 멈춤"이라는 글자를 함께 붙였다.
+- **"관리 토큰을 브라우저에 저장해도 되나?"** → `localStorage`가 아니라 `sessionStorage`를 써서 탭을 닫으면 사라진다. 틀린 토큰은 즉시 지운다. 본인용 화면이라 로그인 체계 대신 토큰으로 충분하다고 판단했고, 이 화면은 검색엔진 노출을 막았다(`robots: noindex`).
+- **"실제 데이터를 보고 느낀 점?"** → 첫 단계의 이탈률이 56%로 높았는데, 개발 중에 페이지를 새로 불러온 회차들이 "중간에 그만둠"으로 쌓인 것이었다. 측정을 설계할 때 개발·테스트 데이터와 실제 사용 데이터를 분리해야 한다(배포 시 DB 분리, 또는 테스트 세션 표시). 배포 전 과제로 남겼다.
+- **"React 린트 규칙(set-state-in-effect)에 걸렸을 때?"** → 규칙을 끄지 않고 구조를 바꿨다. 상태를 바꾸지 않고 결과만 돌려주는 순수 함수(`resolveStatus`)를 만들고, effect에서는 Promise 콜백에서만 상태를 바꾸고 취소 처리도 넣었다.
+
+### 내린 결정
+- `WebConfig`(MVC CORS 설정)를 지우고 `ApiCorsFilter`로 대체. 계획에 없던 백엔드 수정.
+- 단계 이름은 지금은 `intentKey`를 그대로 보여준다. 한글 단계명은 시나리오 데이터를 함께 불러오는 방식으로 계획 3에서 검토.
+- 앱·시나리오는 연습은행·용돈 보내기로 고정. 계획 2에서 가상 은행 앱이 늘어나면 선택 상자 추가.
+- 개발 중에 쌓인 측정 데이터와 실제 데이터의 분리 → 배포(계획 3) 때 처리.
+
+---
+
+## 10. 브랜치 전체 리뷰 반영 (관리 토큰 우회 등 8건)
+
+### 무엇을 했나
+- 대화 맥락이 없는 별도 리뷰 에이전트에게 브랜치 전체(커밋 11개, 파일 120개)를 맡겼다. 판정은 "지금은 합치지 말 것"이었고, 치명 1건·중요 3건·사소 7건·작은 지적 2건이 나왔다.
+- 리뷰 내용을 그대로 믿지 않고, 항목마다 **실패하는 테스트를 먼저 써서 재현**한 뒤 고쳤다. 8건을 고쳤다.
+
+| 번호 | 문제 | 고친 방법 |
+|---|---|---|
+| C1 (치명) | `/api/metrics;x=1/...`, `/api/%6Detrics/...`처럼 주소를 살짝 바꾸면 토큰 없이 관리 API가 열림. 실제 서버에서 200 응답 확인 | 주소 글자를 비교하는 필터를 없애고, Spring이 요청을 컨트롤러에 연결한 **뒤에** 검사하는 인터셉터 + `@AdminOnly` 표시로 교체 |
+| I1 | 혼자 하다 "가이드로 돌아가기"로 끝낸 회차가 "도움 없이 혼자 완료"로 집계 | 회차 모드는 `run_started` 기준으로 정하고, 중간에 가이드 이벤트가 하나라도 있으면 "도움 받고 완료"로 분류 |
+| I2 | 서버가 연결만 받고 응답하지 않으면 "준비하고 있어요"에서 영원히 멈춤 | 불러오기에 8초 제한. 넘으면 기존 "잠시 후 다시 열어주세요" 화면으로 |
+| I3 | 관리 토큰 기본값이 공개된 `dev-admin` | 기본값을 없앰. dev·test 프로필이 아니면서 토큰이 없거나 공개값이면 **서버가 아예 시작하지 않음**. `bootRun`은 dev 프로필로 실행 |
+| M1 | 연결표가 잘못되어 대상 버튼이 없으면 가이드 오버레이에서 빠져나갈 수 없음 | 5초간 대상이 안 보이면 "가이드 없이 계속하기" 버튼 표시 |
+| M4 | 가이드 통합 테스트가 5초 제한에 가까워 컴퓨터가 바쁘면 실패 | 제한 15초 |
+| M5 | `[null]` 이벤트·`null` 연결표 단계·50자 넘는 앱 이름이 500 오류 | 400으로 거절 |
+| 작은 지적 | 돈 단계 경고 글자 18px | 20px |
+
+### 핵심 코드
+```java
+// 주소 글자가 아니라 "어느 컨트롤러로 연결됐는가"로 판단한다
+@Override
+public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object handler) throws Exception {
+    if (!(handler instanceof HandlerMethod method) || !isAdminOnly(method)) return true;
+    String given = req.getHeader("X-Admin-Token");
+    if (given != null && MessageDigest.isEqual(adminToken, given.getBytes(UTF_8))) return true;
+    res.setStatus(401);
+    ...
+}
+```
+```ts
+// 서버가 응답을 미루면 8초 뒤 포기 → 다시 시도 화면
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(), LOAD_TIMEOUT_MS);
+try { response = await fetch(url, { signal: controller.signal }); ... } finally { clearTimeout(timer); }
+```
+
+### 면접 포인트
+- **"보안 결함을 찾아 고친 경험?"** (가장 좋은 사례) → 인증 필터가 요청 주소를 글자 그대로 비교했는데, Spring은 `;` 뒤를 버리고 `%6D` 같은 인코딩을 풀어서 경로를 해석한다. 검사하는 쪽과 실행하는 쪽이 주소를 **다르게 읽어서** 생긴 틈이다. 주소 패턴으로 막는 대신, 라우팅이 끝난 뒤 "이 컨트롤러가 관리용인가"로 판단하게 바꿨다. 금융권에서 중요한 "검사와 실행의 기준을 일치시킨다"는 원칙의 사례다.
+- **"리뷰를 어떻게 받아들였나?"** → 지적을 그대로 받지 않고 재현부터 했다. MockMvc에서는 400이던 요청이 실제 Tomcat에서는 500이었고, 리뷰어가 확인하지 못한 "실제 서버에서도 뚫리는가"도 직접 확인했다. 그래서 실제 서버를 띄우는 테스트(`RealServerTest`)를 추가했다. 그 과정에서 내가 쓴 타임아웃 테스트가 **엉뚱한 이유로 통과하는 것**도 발견해 고쳤다(가짜 fetch가 자체 오류로 거절하고 있었다).
+- **"설정 실수를 어떻게 막나?"** → 배포할 때 환경변수를 빠뜨려도 공개된 기본 토큰으로 돌아가지 않게, 아예 시작을 거부하게 했다(fail-fast). 조용히 위험한 상태로 도는 것보다 시작을 못 하는 게 낫다.
+- **"지표가 틀리면?"** → "도움 없이 혼자 완료"는 서비스의 핵심 지표다. 이벤트가 남지 않는 행동(가이드로 돌아가기)도 다른 흔적(가이드 모드 이벤트)으로 판단해서 부풀려지지 않게 했다.
+- **"어르신이 막히면?"** → 연결표가 잘못되어도 화면이 영원히 잠기지 않도록 빠져나갈 길을 만들었다. 기술 오류가 사용자에게 "갇힌 화면"으로 보이면 안 된다.
+
+### 내린 결정
+- 리뷰 지적 중 M2(혼자 해보기의 잘못 누름 과다 집계, 비활성 버튼 안내), M3(뒤로 가기 캐시에서 "그만둠" 기록, 모바일 백그라운드 손실)는 동작을 다시 설계해야 해서 계획 2·3으로 넘긴다.
+- 알려진 한계로 남김: M6(연결표 동시 승인 시 승인 2개 가능 → DB 부분 유니크 인덱스로 해결 예정), M7(이벤트 수집 API에 요청 제한 없음 → 배포 시 검토).
+- `AdminTokenFilter`를 지우고 `AdminTokenInterceptor` + `@AdminOnly`로 바꿈. CORS는 계속 가장 앞의 필터라서 401에도 CORS 헤더가 붙는 것을 실제 서버에서 다시 확인했다.
+
+---
+
 ## 다음 작업 (예정)
 
 | 작업 | 내용 |
 |---|---|
-| 8 | 전체 흐름 연결: 초대 링크, 가이드 → 혼자 해보기, 마지막 질문 |
-| 9 | 지표 화면 |
+| 계획 1 마무리 | main에 합치기 |
+| 계획 2 | AI 자동 연결표: 순서가 다른 가상 은행 앱 2개, AI가 연결표 초안 생성 → 사람이 승인. 리뷰 M2 · M6 |
+| 계획 3 | 두 번째 시나리오(입금 확인), AI 자연어 도움, 배포, README. 리뷰 M3 · M7, 개발·실제 데이터 분리 |

@@ -2,6 +2,7 @@ package com.firststep.metrics;
 
 import java.util.Map;
 
+import com.firststep.common.AdminOnly;
 import com.firststep.mapping.NotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +21,7 @@ public class MetricsController {
         this.service = service;
     }
 
+    @AdminOnly
     @GetMapping("/api/metrics/scenarios/{scenarioId}")
     public ScenarioMetrics get(@PathVariable String scenarioId, @RequestParam String appId) {
         return service.compute(scenarioId, appId);

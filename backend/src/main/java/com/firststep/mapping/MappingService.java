@@ -1,6 +1,7 @@
 package com.firststep.mapping;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import com.firststep.scenario.Scenario;
@@ -14,6 +15,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class MappingService {
 
     private static final TypeReference<List<MappingStep>> STEP_LIST = new TypeReference<>() { };
+    /** Matches app_mapping.app_id VARCHAR(50). */
+    static final int MAX_APP_ID = 50;
 
     private final AppMappingRepository repository;
     private final ScenarioRepository scenarios;
@@ -33,6 +36,12 @@ public class MappingService {
         Scenario scenario = scenarios.find(scenarioId)
                 .orElseThrow(() -> new NotFoundException("Unknown scenario: " + scenarioId));
         List<MappingStep> safeSteps = steps == null ? List.of() : steps;
+        if (appId == null || appId.isBlank() || appId.length() > MAX_APP_ID) {
+            throw new InvalidMappingException(List.of("appId must be 1-" + MAX_APP_ID + " characters"));
+        }
+        if (safeSteps.stream().anyMatch(Objects::isNull)) {
+            throw new InvalidMappingException(List.of("Mapping steps must not be null"));
+        }
         List<String> errors = validator.validate(scenario, safeSteps);
         if (errors.isEmpty() && safeSteps.isEmpty()) {
             errors = List.of("Mapping has no steps");

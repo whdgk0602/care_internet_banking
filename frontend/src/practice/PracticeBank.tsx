@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AmountScreen } from "./screens/AmountScreen";
 import { ConfirmScreen } from "./screens/ConfirmScreen";
 import { DoneScreen } from "./screens/DoneScreen";
@@ -20,8 +20,13 @@ type Screen = "intro" | "login" | "home" | "recipient" | "amount" | "confirm" | 
 export function PracticeBank({ recipientName, onFinish }: { recipientName: string; onFinish: () => void }) {
   const [screen, setScreen] = useState<Screen>("intro");
 
+  // A new screen starts at the top, like a real app; otherwise its title can be scrolled out of view.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [screen]);
+
   return (
-    <div className="mx-auto min-h-dvh max-w-md bg-stone-50 pb-32">
+    <div className="mx-auto min-h-dvh w-full max-w-md bg-stone-50 pb-32">
       <PracticeBanner />
       <main className="p-5">
         {screen === "intro" && <IntroScreen onNext={() => setScreen("login")} />}

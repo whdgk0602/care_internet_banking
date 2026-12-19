@@ -12,17 +12,31 @@ export class ApiError extends Error {
   }
 }
 
+/** A load that takes longer than this gives up, so a stalled backend shows the retry screen. */
+export const LOAD_TIMEOUT_MS = 8000;
+
 async function getJson<T>(path: string): Promise<T> {
-  let response: Response;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LOAD_TIMEOUT_MS);
   try {
-    response = await fetch(`${API_BASE_URL}${path}`);
-  } catch (e) {
-    throw new ApiError(`Network error for ${path}: ${String(e)}`, null);
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE_URL}${path}`, { signal: controller.signal });
+    } catch (e) {
+      throw new ApiError(`Network error for ${path}: ${String(e)}`, null);
+    }
+    if (!response.ok) {
+      throw new ApiError(`Request failed for ${path}`, response.status);
+    }
+    try {
+      return (await response.json()) as T;
+    } catch (e) {
+      // The body can stall or be cut off too; that is a network failure for the caller.
+      throw new ApiError(`Bad response body for ${path}: ${String(e)}`, null);
+    }
+  } finally {
+    clearTimeout(timer);
   }
-  if (!response.ok) {
-    throw new ApiError(`Request failed for ${path}`, response.status);
-  }
-  return (await response.json()) as T;
 }
 
 export function fetchScenario(id: string): Promise<Scenario> {

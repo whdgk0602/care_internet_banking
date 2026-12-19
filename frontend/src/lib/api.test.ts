@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, fetchMapping, fetchScenario, postEvents, postEventsOnExit } from "./api";
+import { ApiError, LOAD_TIMEOUT_MS, fetchMapping, fetchScenario, postEvents, postEventsOnExit } from "./api";
 import type { GuideEvent } from "@/guide/types";
 
 const event: GuideEvent = {
@@ -106,5 +106,37 @@ describe("postEventsOnExit", () => {
     const fn = mockFetch(async () => new Response(null, { status: 202 }));
     postEventsOnExit([]);
     expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+describe("loading timeout", () => {
+  it("gives up after LOAD_TIMEOUT_MS when the backend accepts but never answers", async () => {
+    // Review finding I2: a stalled backend used to leave the practice on the loading screen forever.
+    vi.useFakeTimers();
+    try {
+      mockFetch(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            // Hangs forever unless the caller aborts through a signal.
+            (init as RequestInit | undefined)?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      );
+      let settled: unknown = "pending";
+      fetchScenario("send-allowance").catch((e) => {
+        settled = e;
+      });
+
+      await vi.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS - 1);
+      expect(settled).toBe("pending");
+      await vi.advanceTimersByTimeAsync(1);
+
+      const error = settled as ApiError;
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
