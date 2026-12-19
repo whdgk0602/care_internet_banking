@@ -37,6 +37,7 @@ export function RecipientScreen({ recipientName, onNext }: { recipientName: stri
       </fieldset>
 
       <NumberField
+        label="받는 분 계좌번호"
         guideKey="account-input"
         value={account}
         maxLength={ACCOUNT_DIGITS.length}

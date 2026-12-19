@@ -23,7 +23,8 @@
 | 7 | 연습은행 화면 (송금 9단계 · 숫자 패드 · 연습 카드) | 프론트 64 | `d23d650` |
 | 8 | 전체 흐름 · 초대 링크 · 마지막 질문 + 실제 브라우저 검증 | 프론트 77 · 백엔드 40 | `59d0b47` |
 | 9 | 지표 화면 + 관리 API의 CORS 결함 수정 | 프론트 86 · 백엔드 43 | `51b30ff` |
-| 10 | 브랜치 전체 리뷰 반영 (관리 토큰 우회 등 8건) | 프론트 88 · 백엔드 57 | (다음 작업 때 기입) |
+| 10 | 브랜치 전체 리뷰 반영 (관리 토큰 우회 등 8건) | 프론트 88 · 백엔드 57 | `59a972f` |
+| 11 | [계획 2] 의미 기반 위치 지정자 + 화면 구조 찍기 | 프론트 102 | (다음 작업 때 기입) |
 
 **기술 스택:** Java 17 · Spring Boot 4.2 · Spring Data JPA · Flyway · PostgreSQL 16 (Docker) · H2(테스트) · Next.js 16 · TypeScript · Tailwind · Vitest · Testing Library
 
@@ -588,10 +589,51 @@ try { response = await fetch(url, { signal: controller.signal }); ... } finally 
 
 ---
 
+## 11. [계획 2] 의미 기반 위치 지정자 + 화면 구조 찍기
+
+> 계획 2 시작. 계획서: `docs/planning/plans/2026-12-19-plan2-ai-mapping.md`. 목표는 `data-guide-key`가 하나도 없는 앱에서도 AI가 만든 연결표로 가이드가 동작하게 하는 것.
+
+### 무엇을 했나
+- 지금까지 가이드는 앱이 붙인 `data-guide-key`로만 요소를 찾았다. 식별자가 없는 앱을 가리키려고, 사람이 보는 그대로 **역할과 이름**으로 요소를 가리키는 **의미 기반 위치 지정자**를 만들었다. 예: `@button:보내기`, `@field:보낼 금액`.
+- 같은 규칙으로 **화면 구조 찍기**(`takeSnapshot`)도 만들었다. 다음 작업들에서 이 구조를 AI에 보내고, AI가 답한 `@...`를 다시 화면 요소로 찾는다. 찍는 쪽과 찾는 쪽이 같은 함수를 쓰므로 둘이 어긋날 수 없다.
+- 개인정보 보호: 숫자가 3개 이상 이어진 글자(잔액, 계좌번호, 입력 중인 금액)는 `#`로 바꾼다. 입력값 자체는 아예 읽지 않는다.
+- 같은 이름이 둘이면 `@button:다음#2`처럼 문서 순서로 번호를 붙인다.
+- 숫자 패드 칸(`NumberField`)과 비밀번호 칸(`PinEntry`)에 `label`을 붙여 `role="group"` + 이름을 갖게 했다. 패드의 숫자 버튼 12개는 칸의 일부로 보고 목록에서 뺀다.
+- `findGuideElement`는 `@`로 시작하면 위치 지정자, 아니면 기존 `data-guide-key`로 찾는다. 연습은행은 그대로 동작한다.
+
+### 핵심 코드
+```ts
+export function sanitizeText(text: string): string {
+  return text.replace(/\s+/g, " ").trim().replace(DIGIT_RUN, "#").slice(0, MAX_TEXT); // "잔액 1,250,000원" → "잔액 #원"
+}
+function collect(root: ParentNode): Located[] {            // 찍기와 찾기가 함께 쓰는 단 하나의 규칙
+  for (const el of root.querySelectorAll(CANDIDATES)) {
+    if (isExcluded(el)) continue;                          // 가이드 자신의 UI, 숨김, 숫자 패드 버튼
+    const base = `@${roleOf(el)}:${sanitizeText(rawName(el))}`;
+    ...ref = count === 1 ? base : `${base}#${count}`;
+  }
+}
+export function findGuideElement(key: string) {
+  if (key.startsWith("@")) return locate(key);              // 식별자 없는 앱
+  return document.querySelector(`[data-guide-key="${CSS.escape(key)}"]`);
+}
+```
+
+### 면접 포인트
+- **"AI가 화면 요소를 어떻게 가리키게 했나?"** → 좌표나 CSS 선택자는 화면이 조금만 바뀌어도 깨지고, AI가 지어내기도 쉽다. 사람이 보는 정보(역할 + 이름)로 가리키면 테스트 도구들(Playwright의 `getByRole`)처럼 화면 배치가 바뀌어도 버틴다. 접근성 이름을 쓰므로 **접근성을 잘 지킨 앱일수록 AI 연결이 잘 된다**는 부수 효과도 있다.
+- **"AI에 화면을 보내면 개인정보가 새지 않나?"** → 입력값은 읽지 않고, 보이는 글자 중 숫자 열은 보내기 전에 지운다. 테스트로 "찍은 결과에 숫자 3개 이상 열이 없다"를 고정했다. 다음 작업에서 서버도 한 번 더 검사해 거절한다(이중 방어).
+- **"찍을 때와 찾을 때 결과가 다르면?"** → 둘이 같은 `collect` 함수를 쓰게 해서 구조적으로 어긋날 수 없게 했다. 같은 이름의 버튼은 문서 순서 번호로 구분한다.
+
+### 내린 결정
+- 역할은 4가지(`button`, `link`, `textbox`, `field`)만. 값 칸은 `data-guide-value`가 있는 요소(`field`)로 본다. 값 노출 규약은 식별자가 아니라 "값을 읽게 해 주는 약속"이라 식별자 없는 앱에도 남긴다.
+- 화면 크기·보임 여부 계산은 하지 않는다(테스트 환경에 레이아웃이 없음). `hidden`·`aria-hidden`만 본다.
+- 브랜치를 옮기는 과정에서 Next가 만든 타입 파일(`.next/types`)이 낡아 `tsc`가 실패했다. `next typegen`으로 다시 만들었다(저장소에 들어가지 않는 생성 파일).
+
+---
+
 ## 다음 작업 (예정)
 
 | 작업 | 내용 |
 |---|---|
-| 계획 1 마무리 | main에 합치기 |
 | 계획 2 | AI 자동 연결표: 순서가 다른 가상 은행 앱 2개, AI가 연결표 초안 생성 → 사람이 승인. 리뷰 M2 · M6 |
 | 계획 3 | 두 번째 시나리오(입금 확인), AI 자연어 도움, 배포, README. 리뷰 M3 · M7, 개발·실제 데이터 분리 |

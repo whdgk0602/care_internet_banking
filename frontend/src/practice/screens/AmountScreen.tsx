@@ -13,6 +13,7 @@ export function AmountScreen({ recipientName, onNext }: { recipientName: string;
       <h1 className={title}>얼마를 보낼까요?</h1>
       <PracticeCard recipientName={recipientName} />
       <NumberField
+        label="보낼 금액"
         guideKey="amount-input"
         value={digits}
         maxLength={7}
