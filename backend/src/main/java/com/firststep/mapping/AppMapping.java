@@ -43,6 +43,10 @@ public class AppMapping {
     @Column(name = "approved_at")
     private Instant approvedAt;
 
+    /** Who approved it; set by the approval flow (Task 7). Null for seeded and older mappings. */
+    @Column(name = "approved_by")
+    private String approvedBy;
+
     protected AppMapping() {
     }
 
@@ -72,4 +76,5 @@ public class AppMapping {
     public MappingSource getSource() { return source; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getApprovedAt() { return approvedAt; }
+    public String getApprovedBy() { return approvedBy; }
 }
