@@ -1,5 +1,6 @@
 package com.firststep.metrics;
 
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,9 +48,10 @@ public class MetricsService {
             if (!hasType(run, "scenario_completed")) {
                 continue;
             }
-            if ("guide".equals(run.get(0).getMode())) {
+            if ("guide".equals(startMode(run))) {
                 guideCompleted++;
-            } else if (hasType(run, "help_requested")) {
+            } else if (hasType(run, "help_requested") || run.stream().anyMatch(e -> "guide".equals(e.getMode()))) {
+                // Going back to the guide ("가이드로 돌아가기") emits no event; it shows as guide-mode events.
                 soloWithHelp++;
             } else {
                 soloWithoutHelp++;
@@ -77,6 +79,13 @@ public class MetricsService {
         return mappings.findApproved(appId, scenario.id())
                 .map(m -> mappings.stepsOf(m).stream().map(MappingStep::intentKey).toList())
                 .orElseGet(() -> scenario.stages().stream().flatMap(List::stream).map(Intent::key).toList());
+    }
+
+    /** The mode the run started in: from run_started, else the earliest event by client time. */
+    private static String startMode(List<GuideEvent> run) {
+        return run.stream().filter(e -> "run_started".equals(e.getType())).findFirst()
+                .or(() -> run.stream().min(Comparator.comparing(GuideEvent::getClientTs)))
+                .map(GuideEvent::getMode).orElse("guide");
     }
 
     private static boolean hasType(List<GuideEvent> run, String type) {

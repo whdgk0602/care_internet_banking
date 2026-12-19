@@ -287,6 +287,28 @@ describe("GuideProvider", () => {
     expect(screen.queryAllByTestId("guide-overlay")).toHaveLength(0);
   });
 
+  it("offers a way out when the guided element never appears", () => {
+    // Review finding M1: with a bad mapping the full overlay used to block the screen forever.
+    vi.useFakeTimers();
+    try {
+      const { machine } = makeMachine("guide", [step("ghost", "없는 버튼을 눌러요")]);
+      render(
+        <GuideProvider machine={machine}>
+          <button>다른 버튼</button>
+        </GuideProvider>,
+      );
+      expect(screen.queryByRole("button", { name: "가이드 없이 계속하기" })).not.toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(5000));
+      fireEvent.click(screen.getByRole("button", { name: "가이드 없이 계속하기" }));
+
+      expect(machine.state().mode).toBe("solo");
+      expect(screen.queryAllByTestId("guide-overlay")).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("exposes the machine state through useGuideState", () => {
     const { machine } = makeMachine();
     function Probe() {

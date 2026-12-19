@@ -3,6 +3,7 @@ package com.firststep.event;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
@@ -31,6 +32,9 @@ public class EventController {
     public ResponseEntity<Map<String, Object>> ingest(@RequestBody List<EventRequest> events) {
         if (events == null || events.isEmpty() || events.size() > MAX_BATCH) {
             return ResponseEntity.badRequest().body(Map.of("error", "batch must contain 1-" + MAX_BATCH + " events"));
+        }
+        if (events.stream().anyMatch(Objects::isNull)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "batch must not contain null events"));
         }
         for (int i = 0; i < events.size(); i++) {
             var violations = validator.validate(events.get(i));

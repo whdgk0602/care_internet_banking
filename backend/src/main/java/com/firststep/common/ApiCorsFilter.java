@@ -13,8 +13,8 @@ import org.springframework.web.filter.CorsFilter;
 
 /**
  * CORS as the very first servlet filter. Spring MVC's own CORS support runs inside the
- * DispatcherServlet, after AdminTokenFilter: a 401 from the token check would then carry
- * no CORS headers and the browser could not read it.
+ * DispatcherServlet; running first guarantees every response, including a 401 from the
+ * admin token check, carries CORS headers the browser needs to read it.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
