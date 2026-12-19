@@ -24,3 +24,20 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Guide module: replayed on "다시 보기" and after a wrong tap. */
+@keyframes guide-pulse {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.05); }
+  60% { transform: scale(0.98); }
+  100% { transform: scale(1); }
+}
+@keyframes guide-ring {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(253, 224, 71, 0.9); }
+  50% { box-shadow: 0 0 0 10px rgba(253, 224, 71, 0); }
+}
+.guide-pulse { animation: guide-pulse 600ms ease-out; }
+.guide-ring { animation: guide-ring 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .guide-pulse, .guide-ring { animation: none; }
+}

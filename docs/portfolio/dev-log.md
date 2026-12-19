@@ -18,7 +18,8 @@
 | 2 | 시나리오 · 연결표 API (검증 · 승인 · 시드) | 백엔드 21 | `9fa705a` |
 | 3 | 익명 이벤트 수집 · 지표 | 백엔드 40 | `34a7f1c` |
 | 4 | 프론트 뼈대 · API 클라이언트 · 초대 이름 | 프론트 19 | `5299505` |
-| 5 | 가이드 엔진 로직 (단계 진행 · 잘못 누름 · 이벤트 큐) | 프론트 44 | (다음 작업 때 기입) |
+| 5 | 가이드 엔진 로직 (단계 진행 · 잘못 누름 · 이벤트 큐) | 프론트 44 | `d7d3595` |
+| 6 | 가이드 모듈 UI (끼워 넣는 코치마크 · 오버레이) | 프론트 55 | (다음 작업 때 기입) |
 
 **기술 스택:** Java 17 · Spring Boot 4.2 · Spring Data JPA · Flyway · PostgreSQL 16 (Docker) · H2(테스트) · Next.js 16 · TypeScript · Tailwind · Vitest · Testing Library
 
@@ -264,11 +265,69 @@ if (extra?.intentKey !== undefined) event.intentKey = extra.intentKey;
 
 ---
 
+## 6. 가이드 모듈 UI (끼워 넣는 코치마크 · 오버레이)
+
+### 무엇을 했나
+- `<GuideProvider machine={...}>`: 어떤 화면이든 이것으로 감싸고, 화면 요소에 `data-guide-key`만 붙이면 가이드가 동작한다. 앱 코드는 그 외에 바꿀 것이 없다.
+- `<Coachmark>`: 화면을 어둡게 덮고 눌러야 할 곳만 구멍을 뚫는 오버레이, 대상 옆 말풍선(안내 문구 + `다시 보기`), 혼자 해보기 모드의 하단 버튼(`도와주세요` / `가이드로 돌아가기`).
+- 대상 요소가 아직 화면에 없으면(화면 전환 직후) 말풍선을 그리지 않고, 나타나는 순간 표시한다(`MutationObserver`).
+- `useGuideState()` 훅: React 컴포넌트에서 가이드 상태를 읽는다.
+- 테스트 11개 추가(누적 프론트 55개).
+
+### 핵심 코드
+```tsx
+// GuideProvider.tsx — document의 capture 단계에서 듣는다: 앱의 버튼 코드를 하나도 고치지 않아도 된다
+const onClick = (e: MouseEvent) => {
+  const target = e.target instanceof Element ? e.target : null;
+  if (!target || target.closest("[data-guide-ui]")) return;          // 가이드 자신의 UI는 무시
+  const keyed = target.closest<HTMLElement>("[data-guide-key]");
+  if (!keyed && !target.closest(INTERACTIVE)) return;                // 빈 곳 터치는 실수가 아님
+  const key = keyed?.dataset.guideKey ?? null;
+
+  const s = machine.state();
+  if (s.mode === "guide" && !s.completed && !isAllowed(s, key)) {
+    e.preventDefault();
+    e.stopPropagation();   // 잘못 누른 버튼이 실제로 동작하지 않게 막고
+    replay();              // 같은 안내를 다시 강조
+  }
+  machine.onTap(key);
+  reportValueSoon();       // 앱이 다시 그려진 다음 프레임에 값을 읽는다
+};
+```
+```tsx
+// Coachmark.tsx — 판 4장으로 둘러싸 "진짜 구멍"을 만든다: 구멍 안의 터치는 앱에 그대로 전달
+<div data-guide-ui onClick={wrongTap} style={{ top: 0, left: 0, right: 0, height: hole.top }} />
+<div data-guide-ui onClick={wrongTap} style={{ top: hole.top + hole.height, left: 0, right: 0, bottom: 0 }} />
+...
+```
+```ts
+// guideContext.ts — 외부 상태 저장소(상태 기계)를 React에 안전하게 연결
+return useSyncExternalStore(machine.subscribe, machine.state, machine.state);
+```
+
+### 면접 포인트
+- **"공용 모듈이라는 게 구체적으로 뭔가?"** → 은행 앱이 해야 할 일은 두 가지뿐이다. 화면을 `GuideProvider`로 감싸고, 버튼에 `data-guide-key` 이름표를 붙이는 것. 클릭은 문서 전체에서 capture 단계로 듣기 때문에 기존 버튼의 이벤트 코드를 하나도 고치지 않는다. 이것이 "다른 은행 앱에도 들어가는 모듈"이라는 기획을 기술적으로 뒷받침한다.
+- **"왜 외부 오버레이가 아니라 앱 안에 넣었나?"** → 다른 앱 위에 화면을 띄우거나 접근성 권한으로 남의 앱을 읽는 방식은 보이스피싱 악성 앱이 쓰는 기법과 같다. 은행이 직접 자기 앱에 넣는 내장형이어야 안전하다. 이 모듈은 대신 눌러주지 않고, 보고, 가리키고, 실수만 막는다.
+- **"잘못 누르면 실제로 어떻게 되나?"** → 가이드 모드에서는 이중으로 막는다. ① 화면상으로는 어두운 판이 다른 버튼을 덮고 있고, ② 그래도 이벤트가 들어오면 capture 단계에서 `stopPropagation`으로 앱에 전달되지 않게 한다. 어르신이 엉뚱한 버튼을 눌러 길을 잃는 일이 없다.
+- **"화면 전환 직후 버튼이 아직 없으면?"** → 말풍선을 그리지 않고 기다린다. `MutationObserver`가 DOM 변화를 감지하면 다음 프레임에 다시 찾아서 표시한다. 같은 위치면 다시 그리지 않도록 비교해서, 관찰과 그리기가 서로를 부르는 무한 반복도 막았다.
+- **"왜 값을 다음 프레임에 읽나?"** → capture 단계 리스너는 앱의 클릭 처리보다 먼저 실행된다. 그 순간에는 숫자 패드에 아직 숫자가 반영되지 않았다. 한 프레임 뒤, 앱이 다시 그린 뒤에 읽어야 정확하다.
+- **"어르신용 화면 기준은?"** → 말풍선 글자 22px, 버튼 높이 56px 이상, 흰 바탕에 검은 글자와 노란 테두리로 고대비. 돈이 오가는 단계에는 "천천히 확인해요" 문구를 추가했다. 움직임 줄이기 설정을 켠 사용자에게는 애니메이션을 끈다.
+- **"테스트는 어떻게?"** → 2단계짜리 가짜 앱을 만들어, 실제 사용자처럼 클릭하고 화면 문구로 검증한다(Testing Library). 늦게 나타나는 버튼, 오버레이 클릭, 막힌 버튼의 핸들러가 호출되지 않는 것까지 테스트했다.
+
+### 내린 결정
+- 잘못 누름을 오버레이로만 막지 않고 capture 단계에서도 막음(계획보다 한 겹 추가). 화면 배치가 어긋나도 엉뚱한 동작이 일어나지 않게.
+- 잘못 누르면 말풍선 강조 애니메이션을 다시 재생(Review Focus 4 "같은 안내 재표시").
+- 컨텍스트와 훅을 `guideContext.ts`로 분리. Provider와 Coachmark가 서로를 import하는 순환을 피하려고.
+- 돈이 오가는 단계(`moneyCritical`)에 경고 문구 추가(계획에 없음, 스펙의 금융 안전 원칙 반영).
+- `GuideProvider`는 함수가 든 객체를 props로 받으므로 서버 컴포넌트에서 직접 쓰지 않고 클라이언트 컴포넌트 안에서만 쓴다(Task 8).
+- jsdom에는 실제 레이아웃이 없어서 구멍 위치는 Task 8에서 실제 브라우저로 확인할 예정.
+
+---
+
 ## 다음 작업 (예정)
 
 | 작업 | 내용 |
 |---|---|
-| 6 | 가이드 모듈 UI: 앱에 끼우면 동작하는 코치마크 |
 | 7 | 연습은행 화면 |
 | 8 | 전체 흐름 연결: 초대 링크, 가이드 → 혼자 해보기, 마지막 질문 |
 | 9 | 지표 화면 |
