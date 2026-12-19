@@ -21,6 +21,7 @@
 | 5 | 가이드 엔진 로직 (단계 진행 · 잘못 누름 · 이벤트 큐) | 프론트 44 | `41abdb8` |
 | 6 | 가이드 모듈 UI (끼워 넣는 코치마크 · 오버레이) | 프론트 55 | `f87f15b` |
 | 7 | 연습은행 화면 (송금 9단계 · 숫자 패드 · 연습 카드) | 프론트 64 | `d23d650` |
+| 8 | 전체 흐름 · 초대 링크 · 마지막 질문 + 실제 브라우저 검증 | 프론트 77 · 백엔드 40 | (다음 작업 때 기입) |
 
 **기술 스택:** Java 17 · Spring Boot 4.2 · Spring Data JPA · Flyway · PostgreSQL 16 (Docker) · H2(테스트) · Next.js 16 · TypeScript · Tailwind · Vitest · Testing Library
 
@@ -381,9 +382,90 @@ expect(events.filter((e) => e.type === "step_completed").map((e) => e.intentKey)
 
 ---
 
+## 8. 전체 흐름 · 초대 링크 · 마지막 질문 + 실제 브라우저 검증
+
+### 무엇을 했나
+- `/` 첫 화면, `/invite` 손주용 링크 만들기, `/practice?name=민수[&guide=off]` 연습.
+- `PracticeFlow`: 불러오기 → **가이드 따라 하기** → "이번엔 혼자 해볼까요?" → **혼자 해보기** → "진짜 은행 앱에서도 해보시겠어요?"(예 / 아직은 / 모르겠어요) → 고맙습니다.
+- 회차(run)마다 새 runId, 새 상태 기계, 새 이벤트 큐. 새로고침하면 처음부터(진행 상태를 저장하지 않음).
+- 불러오기 실패 → "잠시 후 다시 열어주세요" + `다시 시도`. 이벤트 전송이 전부 실패해도 연습은 끝까지 진행.
+- 중간에 나가면(탭 닫기 또는 앱 안에서 다른 페이지로 이동) `abandoned` 기록 후 남은 이벤트 전송. 한 회차에 한 번만.
+- 테스트 13개 추가(누적 프론트 77개). **실제 서버(Spring + PostgreSQL) + 실제 브라우저로 가이드 → 혼자 해보기 → 질문까지 끝까지 진행**하고, 지표 API로 기록을 확인했다.
+
+### 실제 브라우저에서 발견하고 고친 것 (테스트로는 못 잡은 것)
+| 발견 | 원인 | 조치 |
+|---|---|---|
+| Next 16 경고: 쿼리 읽기가 페이지 미리 만들기를 막음 | `searchParams`를 `Suspense` 밖에서 `await` | 쿼리를 읽는 부분만 `Suspense`로 감싸고 "준비하고 있어요" 화면 |
+| 연습 화면이 좁게 쪼그라듦 | `body`가 flex 컨테이너라 `mx-auto` 상자가 내용 크기로 줄어듦 | `w-full` 추가 |
+| **계좌번호 단계에서 말풍선이 연습 카드를 가림** | 아래 공간이 없어 말풍선이 위로 가며 카드 위에 겹침 | 안내 문구 자체에 계좌번호를 넣음 ("연습 카드의 계좌번호 321-0123-4567을 그대로 눌러요") |
+| 값을 다 넣어도 말풍선은 "계좌번호를 눌러요" 그대로 | 강조만 '다음'으로 옮겨가고 문구는 그대로 | "잘 넣었어요! 이제 '다음'을 눌러요." — 버튼의 실제 글자를 읽고 을/를까지 맞춤 |
+| 혼자 해보기에서 도움을 눌러도 어디를 누를지 표시 없음 | 노란 테두리를 가이드 모드에서만 그림 | 도움 요청 시에도 테두리 표시(화면은 어둡게 하지 않음) |
+| 혼자 해보기 하단 바가 창 전체 폭 | 폭 제한 없음 | 연습 화면 폭(max-w-md)에 맞춤 |
+| 화면이 바뀌어도 스크롤 위치가 남음 | SPA 화면 전환 | 화면이 바뀌면 맨 위로 |
+
+### 실제 측정 결과 (브라우저로 한 번씩 진행한 뒤 지표 API)
+```json
+{ "guideCompleted": 1, "soloCompletedWithoutHelp": 0, "soloCompletedWithHelp": 1,
+  "steps": [{ "intentKey": "id-check-info", "wrongTaps": 1 }, { "intentKey": "open-transfer", "wrongTaps": 1 }, ...],
+  "answers": { "yes": 1, "not_yet": 0, "unsure": 0 } }
+```
+가이드 모드에서 어두운 곳을 누른 1회, 혼자 해보기에서 '거래내역'을 누른 1회가 정확히 해당 단계의 잘못 누름으로 잡혔다. 이름 "민수"는 어떤 이벤트에도 없다.
+
+### 핵심 코드
+```tsx
+// PracticeFlow.tsx — 회차마다 상태 기계 + 큐를 새로 만든다. 모드는 큐가 기계에게 그때그때 묻는다
+function startRun(steps: ResolvedStep[], mode: GuideMode): Run {
+  const runId = crypto.randomUUID();
+  let machine: GuideMachine | null = null;
+  const queue = createEventQueue({ sessionId: getSessionId(), runId, scenarioId, appId,
+    getMode: () => machine?.state().mode ?? mode });  // 혼자 하다 가이드로 돌아가면 그대로 기록
+  machine = createGuideMachine({ steps, mode, emit: (type, extra) => queue.push(type, extra) });
+  return { runId, machine, queue };
+}
+```
+```tsx
+// PracticeFlow.tsx — 탭을 닫든(pagehide) 앱 안에서 이동하든(unmount) 한 번만 "중간에 그만둠"
+useEffect(() => {
+  const exited = new WeakSet<Run>();
+  const onLeave = () => {
+    const current = runRef.current;
+    if (!current || exited.has(current)) return;
+    exited.add(current);
+    if (!current.machine.state().completed) current.queue.push("abandoned", { ... });
+    current.queue.flushOnExit();
+  };
+  window.addEventListener("pagehide", onLeave);
+  return () => { window.removeEventListener("pagehide", onLeave); onLeave(); };
+}, []);
+```
+```tsx
+// app/practice/page.tsx — Next 16: 쿼리는 Promise. Suspense 안에서만 읽어 나머지를 미리 만든다
+<Suspense fallback={<준비중 />}>
+  <PracticeFromQuery searchParams={props.searchParams} />
+</Suspense>
+```
+
+### 면접 포인트
+- **"테스트가 다 통과했는데 왜 브라우저로 또 확인했나?"** (가장 좋은 사례) → jsdom에는 화면 배치가 없다. 실제 브라우저에서 7가지 문제를 찾았고, 가장 중요한 것은 "말풍선이 어르신이 봐야 할 연습 카드를 가린다"였다. 자동 테스트는 기능이 맞는지를, 실제 화면 확인은 사람이 쓸 수 있는지를 검증한다. 둘은 대체 관계가 아니다.
+- **"말풍선이 카드를 가리는 문제를 왜 위치 계산이 아니라 문구로 풀었나?"** → 작은 휴대폰 화면에서는 어디에 두어도 무언가를 가린다. 그래서 가려질 정보를 말풍선 안으로 옮겼다. 계좌번호는 시나리오의 정답값(`expected`)과 이미 같은 값이라 시나리오 데이터에 넣는 것이 자연스럽다. 화면 배치 문제를 콘텐츠 설계로 푼 기획 판단이다.
+- **"테스트 실패에서 실제 버그를 찾은 사례?"** → run이 2개여야 하는데 4개가 기록됐다. 원인은 앞 테스트의 화면이 사라진 뒤에도 이벤트 큐의 2초 타이머가 살아 있던 것. 테스트끼리 섞인 문제로 넘기지 않고 보니 실제 결함이었다: 앱 안에서 다른 페이지로 이동하면 `pagehide`가 일어나지 않아 남은 이벤트와 "중간에 그만둠"이 유실된다. unmount에서도 같은 처리를 하고, 중복 기록을 막는 테스트를 추가했다.
+- **"측정이 기획에 어떻게 쓰이나?"** → 이 서비스의 핵심 질문은 "가이드가 혼자 하기로 이어지는가"다. 그래서 지표를 가이드 완료 / 혼자 완료(도움 없이) / 혼자 완료(도움 받음)로 나눴고, 마지막 질문으로 "진짜 앱에서도 해볼 의향"을 받는다. 오프라인 교육이 전환 데이터를 남기지 못한다는 문제의식(기획 단계)에 대한 답이다.
+- **"초대 링크의 안전성?"** → 이름은 허용 목록(한글·영문 10자)만 통과하고, 위반 시 링크를 만들지 않는다. 연습 화면에서도 다시 검사해서(`parseInviteName`) 링크를 직접 고쳐도 `<script>` 같은 값은 "손주"로 바뀐다. 이름은 화면 텍스트로만 쓰이고 측정 데이터에는 없다(테스트로 확인).
+- **"새 Next.js 버전을 어떻게 다뤘나?"** → 학습 데이터보다 새 버전이라 설치된 패키지의 공식 문서(`node_modules/next/dist/docs`)를 먼저 읽었다. `searchParams`가 Promise로 바뀐 것, 미리 만들기를 위해 `Suspense` 경계가 필요한 것을 문서와 개발 서버 경고로 확인하고 맞췄다.
+
+### 내린 결정
+- 가이드 회차를 마치고 다시 '가이드로' 돌아간 혼자 회차는 가이드 회차로 본다(완료 시점의 모드 기준).
+- `한 번 더 따라 하기`, 고맙습니다 화면의 `처음부터 다시 연습하기` 추가.
+- `PageProps<"/practice">` 대신 직접 타입: 개발 서버가 경로 타입을 생성하기 전에도 타입 검사가 통과하도록.
+- 흐름 테스트는 9단계를 실제 타이머로 진행하므로 제한 시간 20초.
+- 다크 모드 끔(고대비 흰 바탕 고정), `lang="ko"`.
+- "같은 단계 안 순서 바꾸기"(계좌번호 먼저 → 은행 나중)도 동작함을 확인하는 회귀 테스트 추가. 클릭마다 현재 단계의 값을 다시 읽기 때문에 이미 동작했고, 코드는 바꾸지 않았다.
+- 브라우저 창을 390px로 줄일 수 없어(크롬 창 제한) 연습 화면 최대 폭(448px) 기준으로 확인했다. 실제 휴대폰 확인은 배포 후 남은 과제.
+
+---
+
 ## 다음 작업 (예정)
 
 | 작업 | 내용 |
 |---|---|
-| 8 | 전체 흐름 연결: 초대 링크, 가이드 → 혼자 해보기, 마지막 질문 |
 | 9 | 지표 화면 |

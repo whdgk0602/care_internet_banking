@@ -7,7 +7,7 @@
     [{ "key": "open-transfer", "guideText": "'보내기' 버튼을 눌러요.", "moneyCritical": false, "completion": { "type": "tap" } }],
     [
       { "key": "select-bank", "guideText": "받는 사람 은행을 골라요. 연습 카드에 적힌 '새싹은행'이에요.", "moneyCritical": true, "completion": { "type": "tap" } },
-      { "key": "enter-account", "guideText": "연습 카드의 계좌번호를 보고 그대로 눌러요.", "moneyCritical": true, "completion": { "type": "value", "expected": "32101234567" } },
+      { "key": "enter-account", "guideText": "연습 카드의 계좌번호 321-0123-4567을 그대로 눌러요.", "moneyCritical": true, "completion": { "type": "value", "expected": "32101234567" } },
       { "key": "enter-amount", "guideText": "보낼 돈 50000원을 넣어요.", "moneyCritical": true, "completion": { "type": "value", "expected": "50000" } }
     ],
     [{ "key": "confirm", "guideText": "받는 사람과 금액이 맞는지 보고 '보내기'를 눌러요.", "moneyCritical": true, "completion": { "type": "tap" } }],

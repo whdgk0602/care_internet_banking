@@ -214,6 +214,79 @@ describe("GuideProvider", () => {
     await waitFor(() => expect(onValue).toHaveBeenCalledWith("amount", "50,000"));
   });
 
+  it("reads a value that was filled in before its step began (any order within a stage)", async () => {
+    const { machine } = makeMachine("solo", [
+      step("bank", "은행을 골라요"),
+      { ...step("account", "계좌번호를 눌러요", { type: "value", expected: "123" }), submitElementKey: "next" },
+    ]);
+    function Form() {
+      const [account, setAccount] = useState("");
+      return (
+        <div>
+          <button data-guide-key="bank">은행</button>
+          <div data-guide-key="account" data-guide-value={account}>
+            <button onClick={() => setAccount("123")}>계좌 채우기</button>
+          </div>
+          <button data-guide-key="next">다음</button>
+        </div>
+      );
+    }
+    render(
+      <GuideProvider machine={machine}>
+        <Form />
+      </GuideProvider>,
+    );
+
+    fireEvent.click(screen.getByText("계좌 채우기")); // account first, while the current step is still "bank"
+    fireEvent.click(screen.getByText("은행"));
+
+    await waitFor(() => expect(machine.state().highlightKey).toBe("next"));
+    fireEvent.click(screen.getByText("다음"));
+    expect(machine.state().completed).toBe(true);
+  });
+
+  it("tells the user to press the submit button, by its label, once the value matches", async () => {
+    const { machine } = makeMachine("guide", [
+      { ...step("amount", "금액을 넣어요", { type: "value", expected: "5" }), submitElementKey: "go" },
+    ]);
+    function Amount() {
+      const [v, setV] = useState("");
+      return (
+        <div>
+          <div data-guide-key="amount" data-guide-value={v}>
+            <button onClick={() => setV("5")}>5</button>
+          </div>
+          <button data-guide-key="go">다음</button>
+        </div>
+      );
+    }
+    render(
+      <GuideProvider machine={machine}>
+        <Amount />
+      </GuideProvider>,
+    );
+    expect(screen.getByText("금액을 넣어요")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("5"));
+
+    expect(await screen.findByText("잘 넣었어요! 이제 '다음'을 눌러요.")).toBeInTheDocument();
+  });
+
+  it("marks the target with a ring when a solo user asks for help", () => {
+    const { machine } = makeMachine("solo");
+    render(
+      <GuideProvider machine={machine}>
+        <TwoScreenApp />
+      </GuideProvider>,
+    );
+    expect(screen.queryByTestId("guide-ring")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "도와주세요" }));
+
+    expect(screen.getByTestId("guide-ring")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("guide-overlay")).toHaveLength(0);
+  });
+
   it("exposes the machine state through useGuideState", () => {
     const { machine } = makeMachine();
     function Probe() {
