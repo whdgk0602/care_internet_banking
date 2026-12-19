@@ -43,7 +43,7 @@ public class AppMapping {
     @Column(name = "approved_at")
     private Instant approvedAt;
 
-    /** Who approved it; set by the approval flow (Task 7). Null for seeded and older mappings. */
+    /** Who approved it. Null for mappings approved before this column existed. */
     @Column(name = "approved_by")
     private String approvedBy;
 
@@ -59,9 +59,10 @@ public class AppMapping {
         this.createdAt = Instant.now();
     }
 
-    public void approve() {
+    public void approve(String approvedBy) {
         this.status = MappingStatus.APPROVED;
         this.approvedAt = Instant.now();
+        this.approvedBy = approvedBy;
     }
 
     public void retire() {

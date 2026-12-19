@@ -52,13 +52,24 @@ public class MappingService {
         return repository.save(new AppMapping(appId, scenarioId, jsonMapper.writeValueAsString(safeSteps), source));
     }
 
+    /** Who approves: one shared admin token for now, so one name. */
+    static final String APPROVER = "admin";
+
+    /**
+     * Approves one mapping and retires the one approved before it. Every mapping of the same app and
+     * scenario is locked first, so two approvals at once cannot both stay approved (review M6). The
+     * key is read without loading the entity: a mapping already loaded would not be refreshed by the
+     * locking query, and its stale status would let the race through.
+     */
     @Transactional
     public AppMapping approve(long id) {
-        AppMapping mapping = repository.findById(id)
+        MappingKey key = repository.findKeyById(id)
                 .orElseThrow(() -> new NotFoundException("Unknown mapping: " + id));
-        repository.findByAppIdAndScenarioIdAndStatus(mapping.getAppId(), mapping.getScenarioId(), MappingStatus.APPROVED)
-                .forEach(AppMapping::retire);
-        mapping.approve();
+        List<AppMapping> rows = repository.findForUpdateByAppIdAndScenarioId(key.appId(), key.scenarioId());
+        AppMapping mapping = rows.stream().filter(m -> m.getId() == id).findFirst()
+                .orElseThrow(() -> new NotFoundException("Unknown mapping: " + id));
+        rows.stream().filter(m -> m != mapping && m.getStatus() == MappingStatus.APPROVED).forEach(AppMapping::retire);
+        mapping.approve(APPROVER);
         return mapping;
     }
 
