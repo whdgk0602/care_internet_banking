@@ -33,7 +33,24 @@ dependencies {
 }
 
 tasks.named('test') {
-	useJUnitPlatform()
+	useJUnitPlatform {
+		// Tests tagged "live" call a real AI API: never in the normal run.
+		excludeTags 'live'
+	}
+}
+
+// Real AI calls, run only on purpose with keys in environment variables: ./gradlew liveTest
+tasks.register('liveTest', Test) {
+	description = 'Runs tests that call real AI APIs.'
+	group = 'verification'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform {
+		includeTags 'live'
+	}
+	testLogging {
+		showStandardStreams = true
+	}
 }
 
 // Local runs use the dev profile (public dev admin token) unless a profile is given explicitly.
