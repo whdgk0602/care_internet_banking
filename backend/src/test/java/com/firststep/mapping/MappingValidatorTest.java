@@ -31,6 +31,28 @@ class MappingValidatorTest {
         return new ArrayList<>(Arrays.stream(keys).map(k -> new MappingStep(k, "s", "el-" + k, null)).toList());
     }
 
+    private static List<MappingStep> withConfidence(String key, Double confidence) {
+        List<MappingStep> list = steps(PRACTICE_ORDER);
+        int i = list.indexOf(list.stream().filter(m -> m.intentKey().equals(key)).findFirst().orElseThrow());
+        MappingStep old = list.get(i);
+        list.set(i, new MappingStep(old.intentKey(), old.screen(), old.elementKey(), old.submitElementKey(), confidence));
+        return list;
+    }
+
+    @Test
+    void rejectsConfidenceOutsideZeroToOne() {
+        assertThat(validator.validate(scenario, withConfidence("confirm", 1.2)))
+                .containsExactly("Confidence must be between 0 and 1 for intent: confirm");
+        assertThat(validator.validate(scenario, withConfidence("login", -0.1)))
+                .containsExactly("Confidence must be between 0 and 1 for intent: login");
+    }
+
+    @Test
+    void acceptsMissingOrValidConfidence() {
+        assertThat(validator.validate(scenario, withConfidence("confirm", null))).isEmpty();
+        assertThat(validator.validate(scenario, withConfidence("confirm", 0.95))).isEmpty();
+    }
+
     @Test
     void acceptsPracticeOrder() {
         assertThat(validator.validate(scenario, steps(PRACTICE_ORDER))).isEmpty();

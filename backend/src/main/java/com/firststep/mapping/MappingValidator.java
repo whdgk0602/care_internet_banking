@@ -45,6 +45,9 @@ public class MappingValidator {
             if (step.elementKey() == null || step.elementKey().isBlank()) {
                 errors.add("Blank elementKey for intent: " + key);
             }
+            if (step.confidence() != null && (step.confidence() < 0 || step.confidence() > 1)) {
+                errors.add("Confidence must be between 0 and 1 for intent: " + key);
+            }
             if (step.submitElementKey() != null && !intents.get(key).completion().isValue()) {
                 errors.add("submitElementKey is only allowed on value intents: " + key);
             }

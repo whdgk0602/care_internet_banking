@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import scenarioJson from "../../../backend/src/main/resources/scenarios/send-allowance.json";
 import practiceMappingJson from "../../../backend/src/main/resources/mappings/practice-bank/send-allowance.json";
-import { resolveSteps } from "./resolveSteps";
+import { MONEY_CONFIDENCE_MIN, needsHandoff, resolveSteps } from "./resolveSteps";
 import type { AppMapping, Scenario } from "./types";
 
 // The real backend data files are used so the frontend cannot drift from the backend contract.
@@ -50,5 +50,36 @@ describe("resolveSteps", () => {
     };
 
     expect(() => resolveSteps(scenario, broken)).toThrow(/no-such-intent/);
+  });
+});
+
+describe("resolveSteps: stage and confidence", () => {
+  it("numbers each step by its scenario stage", () => {
+    const steps = resolveSteps(scenario, practiceMapping);
+
+    expect(steps.map((s) => s.stage)).toEqual([0, 1, 2, 3, 3, 3, 4, 5, 6]);
+  });
+
+  it("carries AI confidence, null for hand-made steps", () => {
+    const withConfidence: AppMapping = {
+      ...practiceMapping,
+      steps: practiceMapping.steps.map((s, i) => (i === 6 ? { ...s, confidence: 0.5 } : s)),
+    };
+
+    const steps = resolveSteps(scenario, withConfidence);
+
+    expect(steps[0].confidence).toBeNull();
+    expect(steps[6].confidence).toBe(0.5);
+  });
+
+  it("asks for a hand-off only on a money step the AI is unsure about", () => {
+    const steps = resolveSteps(scenario, practiceMapping);
+    const confirm = steps[6]; // moneyCritical
+    const done = steps[8]; // not money
+
+    expect(needsHandoff({ ...confirm, confidence: MONEY_CONFIDENCE_MIN - 0.01 })).toBe(true);
+    expect(needsHandoff({ ...confirm, confidence: MONEY_CONFIDENCE_MIN })).toBe(false);
+    expect(needsHandoff({ ...confirm, confidence: null })).toBe(false);
+    expect(needsHandoff({ ...done, confidence: 0.1 })).toBe(false);
   });
 });

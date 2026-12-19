@@ -16,13 +16,27 @@ function nextFrame(cb: () => void) {
 
 /** In guide mode only the highlighted element (or the current input area) may receive the tap. */
 function isAllowed(s: GuideState, key: string | null): boolean {
+  if (s.handoff) return true; // not guiding this step, so nothing to block
   if (key === null || s.current === null) return false;
   if (key === s.highlightKey) return true;
   return s.current.intent.completion.type === "value" && key === s.current.elementKey;
 }
 
 /**
- * Drop-in guide module. Wrap any screen whose elements carry data-guide-key and it
+ * The step key whose element contains the tapped target: works for data-guide-key and for
+ * semantic locators alike. The innermost match wins (a button inside a keyed area).
+ */
+function keyOfTarget(target: Element, keys: string[]): string | null {
+  let best: { key: string; el: HTMLElement } | null = null;
+  for (const key of keys) {
+    const el = findGuideElement(key);
+    if (el && el.contains(target) && (best === null || best.el.contains(el))) best = { key, el };
+  }
+  return best?.key ?? null;
+}
+
+/**
+ * Drop-in guide module. Wrap any screen, with guide keys or without (semantic locators), and it
  * works: it listens on document in the capture phase, so the host app needs no other
  * changes. It never presses anything for the user; it only watches, points and blocks
  * mis-taps in guide mode.
@@ -47,9 +61,19 @@ export function GuideProvider({ machine, children }: { machine: GuideMachine; ch
     const onClick = (e: MouseEvent) => {
       const target = e.target instanceof Element ? e.target : null;
       if (!target || target.closest("[data-guide-ui]")) return;
-      const keyed = target.closest<HTMLElement>("[data-guide-key]");
-      if (!keyed && !target.closest(INTERACTIVE)) return; // a tap on empty space is not a mistake
-      const key = keyed?.dataset.guideKey ?? null;
+      const key =
+        keyOfTarget(target, machine.stepKeys()) ??
+        target.closest<HTMLElement>("[data-guide-key]")?.dataset.guideKey ??
+        null;
+      if (key === null && !target.closest(INTERACTIVE)) return; // a tap on empty space is not a mistake
+
+      // A submit tap can come before the next frame reads the value: read it now, so a fast
+      // "다음" right after the last digit is not taken for a wrong tap.
+      const before = machine.state();
+      if (before.current?.intent.completion.type === "value" && key === before.current.submitElementKey) {
+        const field = findGuideElement(before.current.elementKey);
+        if (field) machine.onValue(before.current.elementKey, readGuideValue(field));
+      }
 
       const s = machine.state();
       if (s.mode === "guide" && !s.completed && !isAllowed(s, key)) {

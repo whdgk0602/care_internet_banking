@@ -9,12 +9,17 @@ function step(
   key: string,
   completion: ResolvedStep["intent"]["completion"],
   submitElementKey: string | null = null,
+  extra: Partial<ResolvedStep> & { moneyCritical?: boolean } = {},
 ): ResolvedStep {
+  const { moneyCritical = false, ...rest } = extra;
   return {
-    intent: { key, guideText: `${key} 안내`, moneyCritical: false, completion },
+    intent: { key, guideText: `${key} 안내`, moneyCritical, completion },
     screen: `screen-${key}`,
     elementKey: key,
     submitElementKey,
+    stage: 0,
+    confidence: null,
+    ...rest,
   };
 }
 
@@ -166,5 +171,90 @@ describe("createGuideMachine", () => {
 
     expect(seen).toEqual([1]);
     expect(machine.state()).not.toBe(before);
+  });
+});
+
+describe("money-step hand-off", () => {
+  function handoffSetup() {
+    const steps = [
+      step("a", { type: "tap" }, null, { stage: 0 }),
+      step("pin", { type: "value", expected: "5678" }, "pin-ok", { stage: 1, moneyCritical: true, confidence: 0.5 }),
+      step("c", { type: "tap" }, null, { stage: 2 }),
+    ];
+    const emitted: Emitted[] = [];
+    const machine = createGuideMachine({ steps, mode: "guide", emit: (type, extra) => emitted.push({ type, ...extra }) });
+    return { machine, emitted };
+  }
+
+  it("does not point at anything on a money step the AI is unsure about", () => {
+    const { machine } = handoffSetup();
+    machine.onTap("a");
+
+    expect(machine.state()).toMatchObject({ handoff: true, highlightKey: null });
+  });
+
+  it("records no wrong taps there, and still completes when the person does it right", () => {
+    const { machine, emitted } = handoffSetup();
+    machine.onTap("a");
+    machine.onTap("elsewhere");
+    machine.onTap("pin");
+    machine.onValue("pin", "5678");
+
+    expect(machine.state().highlightKey).toBeNull();
+    machine.onTap("pin-ok");
+
+    expect(emitted.filter((e) => e.type === "wrong_tap")).toEqual([]);
+    expect(machine.state()).toMatchObject({ index: 2, handoff: false, highlightKey: "c" });
+  });
+});
+
+describe("solo mode taps that are not mistakes (review M2)", () => {
+  function soloSetup() {
+    const steps = [
+      step("open", { type: "tap" }, null, { stage: 0 }),
+      step("bank", { type: "tap" }, null, { stage: 1 }),
+      step("account", { type: "value", expected: "321" }, null, { stage: 1 }),
+      step("amount", { type: "value", expected: "500" }, "amount-next", { stage: 1 }),
+      step("confirm", { type: "tap" }, null, { stage: 2 }),
+    ];
+    const emitted: Emitted[] = [];
+    const machine = createGuideMachine({ steps, mode: "solo", emit: (type, extra) => emitted.push({ type, ...extra }) });
+    const wrong = () => emitted.filter((e) => e.type === "wrong_tap").length;
+    return { machine, wrong };
+  }
+
+  it("does not count a tap on another task of the same stage", () => {
+    const { machine, wrong } = soloSetup();
+    machine.onTap("open");
+    machine.onTap("account"); // typing the account before choosing the bank
+    machine.onTap("amount-next");
+
+    expect(wrong()).toBe(0);
+  });
+
+  it("does not count a tap on a step already done", () => {
+    const { machine, wrong } = soloSetup();
+    machine.onTap("open");
+    machine.onTap("bank");
+    machine.onTap("bank"); // choosing the same bank again
+
+    expect(wrong()).toBe(0);
+  });
+
+  it("still counts a tap outside the current stage", () => {
+    const { machine, wrong } = soloSetup();
+    machine.onTap("open");
+    machine.onTap("confirm");
+    machine.onTap("decoy");
+
+    expect(wrong()).toBe(2);
+  });
+});
+
+describe("stepKeys", () => {
+  it("lists every element and submit key of the run, once", () => {
+    const { machine } = setup({ submitForB: "b-ok" });
+
+    expect(machine.stepKeys()).toEqual(["a", "b", "b-ok", "c"]);
   });
 });
