@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchMetrics, type ScenarioMetrics, type StepMetric } from "@/lib/adminApi";
+import { ADMIN_TOKEN_KEY, fetchMetrics, type ScenarioMetrics, type StepMetric } from "@/lib/adminApi";
 import { ApiError } from "@/lib/api";
 
 const SCENARIO_ID = "send-allowance";
 const APP_ID = "practice-bank";
-const TOKEN_KEY = "firststep.adminToken";
+const TOKEN_KEY = ADMIN_TOKEN_KEY;
 
 type Status =
   | { kind: "idle" }

@@ -66,12 +66,13 @@ describe("DemoHost", () => {
     expect(screen.queryByText(NOT_READY)).not.toBeInTheDocument();
   });
 
-  it("shows only the app in capture mode, without loading a guide", () => {
+  it("shows the app with the capture panel in capture mode, without loading a guide", () => {
     render(<DemoHost appId="dotori-bank" capture />);
 
     expect(screen.getByRole("button", { name: "시작하기" })).toBeInTheDocument();
     expect(fetchMapping).not.toHaveBeenCalled();
-    expect(document.querySelector("[data-guide-ui]")).toBeNull();
+    expect(screen.queryByTestId("guide-overlay")).toBeNull();
+    expect(screen.getByText("관리자 화면에서 토큰을 먼저 넣어 주세요")).toBeInTheDocument();
   });
 
   it("hosts the practice bank too", () => {

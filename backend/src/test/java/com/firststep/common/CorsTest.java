@@ -48,6 +48,16 @@ class CorsTest {
     }
 
     @Test
+    void preflightAllowsPutForUploadingCapturedScreens() throws Exception {
+        mockMvc.perform(options("/api/apps/dotori-bank/screens")
+                        .header("Origin", ORIGIN)
+                        .header("Access-Control-Request-Method", "PUT")
+                        .header("Access-Control-Request-Headers", "Content-Type, X-Admin-Token"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Methods", containsStringIgnoringCase("PUT")));
+    }
+
+    @Test
     void otherOriginsGetNoCorsHeaders() throws Exception {
         mockMvc.perform(get("/api/health").header("Origin", "https://evil.example"))
                 .andExpect(status().isForbidden())
