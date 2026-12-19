@@ -9,13 +9,16 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Requires X-Admin-Token on admin endpoints (mapping creation/approval, metrics). */
+/** Requires X-Admin-Token on admin endpoints (mapping creation/approval, metrics). Runs after ApiCorsFilter. */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class AdminTokenFilter extends OncePerRequestFilter {
 
     private static final AntPathMatcher MATCHER = new AntPathMatcher();

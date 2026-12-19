@@ -21,7 +21,8 @@
 | 5 | 가이드 엔진 로직 (단계 진행 · 잘못 누름 · 이벤트 큐) | 프론트 44 | `41abdb8` |
 | 6 | 가이드 모듈 UI (끼워 넣는 코치마크 · 오버레이) | 프론트 55 | `f87f15b` |
 | 7 | 연습은행 화면 (송금 9단계 · 숫자 패드 · 연습 카드) | 프론트 64 | `d23d650` |
-| 8 | 전체 흐름 · 초대 링크 · 마지막 질문 + 실제 브라우저 검증 | 프론트 77 · 백엔드 40 | (다음 작업 때 기입) |
+| 8 | 전체 흐름 · 초대 링크 · 마지막 질문 + 실제 브라우저 검증 | 프론트 77 · 백엔드 40 | `59d0b47` |
+| 9 | 지표 화면 + 관리 API의 CORS 결함 수정 | 프론트 86 · 백엔드 43 | (다음 작업 때 기입) |
 
 **기술 스택:** Java 17 · Spring Boot 4.2 · Spring Data JPA · Flyway · PostgreSQL 16 (Docker) · H2(테스트) · Next.js 16 · TypeScript · Tailwind · Vitest · Testing Library
 
@@ -464,8 +465,82 @@ useEffect(() => {
 
 ---
 
+## 9. 지표 화면 + 관리 API의 CORS 결함 수정
+
+### 무엇을 했나
+- `/admin/metrics`: 관리 토큰을 넣으면 지표를 보여준다. 토큰은 이 탭이 열려 있는 동안만 기억한다(`sessionStorage`).
+  - 숫자 카드: 시도 / 가이드 완료 / 혼자 완료(도움 없이) / 혼자 완료(도움 받고)
+  - 단계별 표: 시작, 완료, **이탈률(1 − 완료 ÷ 시작)**, 잘못 누름. 아무도 도달하지 않은 단계는 `-`.
+  - 이탈률이 가장 높은 단계에 **"가장 많이 멈춤" 배지**.
+  - 마지막 질문 응답 수(예 / 아직은 / 모르겠어요).
+- 토큰이 틀리면 "토큰을 확인해주세요"를 띄우고 저장된 토큰을 지운다. 서버가 꺼져 있으면 별도 안내.
+- **백엔드 결함 수정**: 토큰이 틀린 401 응답에 CORS 헤더가 없어서 브라우저가 응답을 읽지 못하던 문제(Task 3부터 있던 결함).
+- 테스트: 프론트 9개(누적 86), 백엔드 CORS 3개(누적 43). 실제 브라우저에서 틀린 토큰 → 안내, 맞는 토큰 → 지표 표시까지 확인.
+
+### 계획을 읽다가 찾은 결함: 401이 브라우저에 보이지 않는다
+- 관리 토큰 검사는 서블릿 필터(`AdminTokenFilter`)이고, Spring MVC의 CORS 처리는 그보다 안쪽(DispatcherServlet)에서 실행된다.
+- 그래서 토큰 검사가 401을 돌려주면 CORS 헤더가 붙기 전에 응답이 끝난다. 브라우저는 이 응답을 읽을 수 없어 "네트워크 오류"로만 보이고, 화면은 "토큰을 확인해주세요"를 띄울 수 없다.
+- `curl`로 401 응답에 `Access-Control-Allow-Origin`이 없는 것을 먼저 확인했고, 이것을 재현하는 테스트(RED)를 쓴 뒤 고쳤다.
+
+```java
+// ApiCorsFilter.java — CORS를 가장 먼저 실행되는 서블릿 필터로 옮긴다
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class ApiCorsFilter extends CorsFilter { ... }
+
+// AdminTokenFilter.java — 토큰 검사는 그 다음
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
+public class AdminTokenFilter extends OncePerRequestFilter { ... }
+```
+```java
+// CorsTest.java — 실패한 응답에도 CORS 헤더가 붙어야 브라우저가 읽을 수 있다
+mockMvc.perform(get("/api/metrics/...").header("Origin", ORIGIN).header("X-Admin-Token", "wrong"))
+       .andExpect(status().isUnauthorized())
+       .andExpect(header().string("Access-Control-Allow-Origin", ORIGIN));
+```
+
+### 핵심 코드 (프론트)
+```tsx
+// MetricsView.tsx — 이탈률과 "가장 많이 멈춘 단계"
+export function dropOff(step: StepMetric): number | null {
+  return step.started === 0 ? null : 1 - step.completed / step.started;  // 도달한 사람이 없으면 계산하지 않음
+}
+```
+```tsx
+// MetricsView.tsx — 상태를 돌려주기만 하는 순수 비동기 함수. effect에서는 Promise 콜백에서만 상태를 바꾼다
+async function resolveStatus(token: string): Promise<Status> {
+  try {
+    const metrics = await fetchMetrics(SCENARIO_ID, APP_ID, token);
+    sessionStorage.setItem(TOKEN_KEY, token);
+    return { kind: "ready", metrics };
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) { sessionStorage.removeItem(TOKEN_KEY); return { kind: "unauthorized" }; }
+    return { kind: "failed" };
+  }
+}
+```
+
+### 면접 포인트
+- **"CORS와 인증 필터 순서 문제를 설명해 보라"** (가장 좋은 사례) → 서버는 401을 정상적으로 보내고 있었고 `curl`이나 MockMvc로는 문제가 안 보였다. 브라우저만 CORS 헤더가 없는 응답을 막는다. 필터 실행 순서 때문에 생긴 결함이라, CORS를 가장 앞의 필터로 옮기고 순서를 명시했다. "실패 응답에도 CORS 헤더가 붙는가"를 테스트로 고정했다. 기능 테스트만으로는 보이지 않는, 브라우저와 서버 사이의 계약 문제다.
+- **"지표 화면에서 무엇을 보려고 했나?"** → 기획의 핵심 질문 두 가지. ① 어느 단계에서 가장 많이 멈추는가(이탈률 + 잘못 누름) → 안내 문구와 화면을 고칠 곳. ② 가이드가 혼자 하기로 이어지는가(가이드 완료 대비 혼자 완료, 도움 여부) → 서비스의 가치 검증. 숫자를 나열하는 대신 이 두 질문에 바로 답하도록 화면을 짰다.
+- **"강조를 왜 글자 배지로 했나?"** → 색만으로 표시하면 색각 이상이 있거나 흑백으로 인쇄하면 구분이 안 된다. "가장 많이 멈춤"이라는 글자를 함께 붙였다.
+- **"관리 토큰을 브라우저에 저장해도 되나?"** → `localStorage`가 아니라 `sessionStorage`를 써서 탭을 닫으면 사라진다. 틀린 토큰은 즉시 지운다. 본인용 화면이라 로그인 체계 대신 토큰으로 충분하다고 판단했고, 이 화면은 검색엔진 노출을 막았다(`robots: noindex`).
+- **"실제 데이터를 보고 느낀 점?"** → 첫 단계의 이탈률이 56%로 높았는데, 개발 중에 페이지를 새로 불러온 회차들이 "중간에 그만둠"으로 쌓인 것이었다. 측정을 설계할 때 개발·테스트 데이터와 실제 사용 데이터를 분리해야 한다(배포 시 DB 분리, 또는 테스트 세션 표시). 배포 전 과제로 남겼다.
+- **"React 린트 규칙(set-state-in-effect)에 걸렸을 때?"** → 규칙을 끄지 않고 구조를 바꿨다. 상태를 바꾸지 않고 결과만 돌려주는 순수 함수(`resolveStatus`)를 만들고, effect에서는 Promise 콜백에서만 상태를 바꾸고 취소 처리도 넣었다.
+
+### 내린 결정
+- `WebConfig`(MVC CORS 설정)를 지우고 `ApiCorsFilter`로 대체. 계획에 없던 백엔드 수정.
+- 단계 이름은 지금은 `intentKey`를 그대로 보여준다. 한글 단계명은 시나리오 데이터를 함께 불러오는 방식으로 계획 3에서 검토.
+- 앱·시나리오는 연습은행·용돈 보내기로 고정. 계획 2에서 가상 은행 앱이 늘어나면 선택 상자 추가.
+- 개발 중에 쌓인 측정 데이터와 실제 데이터의 분리 → 배포(계획 3) 때 처리.
+
+---
+
 ## 다음 작업 (예정)
 
 | 작업 | 내용 |
 |---|---|
-| 9 | 지표 화면 |
+| 계획 1 마무리 | 브랜치 전체 리뷰 → 수정 → main에 합치기 |
+| 계획 2 | AI 자동 연결표: 순서가 다른 가상 은행 앱 2개, AI가 연결표 초안 생성 → 사람이 승인 |
+| 계획 3 | 두 번째 시나리오(입금 확인), AI 자연어 도움, 배포, README |
