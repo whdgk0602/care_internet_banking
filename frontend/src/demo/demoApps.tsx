@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { PracticeBank } from "@/practice/PracticeBank";
+import { BadaBank } from "./bada/BadaBank";
 import { DotoriBank } from "./dotori/DotoriBank";
 
 export type DemoAppId = "practice-bank" | "dotori-bank" | "bada-bank";
@@ -18,10 +19,9 @@ export const DEMO_APPS: Record<DemoAppId, { name: string; render: () => ReactNod
     name: "도토리뱅크 (가상)",
     render: () => <DotoriBank recipientName={RECIPIENT} onFinish={noop} />,
   },
-  // Filled in by Task 4.
   "bada-bank": {
     name: "바다은행 (가상)",
-    render: () => <p className="p-6 text-xl">바다은행 (가상)은 준비 중이에요.</p>,
+    render: () => <BadaBank recipientName={RECIPIENT} onFinish={noop} />,
   },
 };
 

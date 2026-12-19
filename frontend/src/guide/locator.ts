@@ -29,10 +29,22 @@ function roleOf(el: HTMLElement): ElementRole {
   return "button";
 }
 
+/** Text a person hears from a screen reader: decorative aria-hidden or hidden parts are left out. */
+function spokenText(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  if (node instanceof Element && (node.getAttribute("aria-hidden") === "true" || node.hasAttribute("hidden"))) return "";
+  let text = "";
+  for (const child of node.childNodes) text += spokenText(child);
+  return text;
+}
+
 function textOfIds(ids: string): string {
   return ids
     .split(/\s+/)
-    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .map((id) => {
+      const el = document.getElementById(id);
+      return el ? spokenText(el) : "";
+    })
     .join(" ");
 }
 
@@ -42,13 +54,13 @@ function rawName(el: HTMLElement): string {
   const labelledBy = el.getAttribute("aria-labelledby");
   if (labelledBy) return textOfIds(labelledBy);
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
-    const byFor = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent : null;
-    if (byFor) return byFor;
-    const wrapping = el.closest("label")?.textContent;
-    if (wrapping) return wrapping;
+    const forLabel = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
+    if (forLabel && spokenText(forLabel)) return spokenText(forLabel);
+    const wrapping = el.closest("label");
+    if (wrapping && spokenText(wrapping)) return spokenText(wrapping);
     return el.getAttribute("placeholder") ?? "";
   }
-  return el.textContent ?? "";
+  return spokenText(el);
 }
 
 function isExcluded(el: HTMLElement): boolean {

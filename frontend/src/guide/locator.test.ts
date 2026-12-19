@@ -61,6 +61,13 @@ describe("takeSnapshot", () => {
     expect(locate("@button:다음")?.id).toBe("a");
   });
 
+  it("names a button by its visible text without decorative aria-hidden marks, like a screen reader", () => {
+    mount(`<button>돈 보내기<span aria-hidden="true">›</span></button>`);
+
+    expect(takeSnapshot().elements.map((e) => e.ref)).toEqual(["@button:돈 보내기"]);
+    expect(locate("@button:돈 보내기")?.tagName).toBe("BUTTON");
+  });
+
   it("leaves out the guide's own UI and hidden elements", () => {
     mount(`
       <div data-guide-ui=""><button>다시 보기</button></div>
