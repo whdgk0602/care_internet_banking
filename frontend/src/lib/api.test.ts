@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, fetchMapping, fetchScenario, postEvents } from "./api";
+import { ApiError, fetchMapping, fetchScenario, postEvents, postEventsOnExit } from "./api";
 import type { GuideEvent } from "@/guide/types";
 
 const event: GuideEvent = {
@@ -74,5 +74,37 @@ describe("fetchMapping / fetchScenario", () => {
     const scenario = await fetchScenario("send-allowance");
     expect(scenario.id).toBe("send-allowance");
     expect(fn.mock.calls[0][0]).toBe("http://localhost:8080/api/scenarios/send-allowance");
+  });
+});
+
+describe("postEventsOnExit", () => {
+  it("posts JSON with keepalive so the request survives page exit", () => {
+    const fn = mockFetch(async () => new Response(null, { status: 202 }));
+    postEventsOnExit([event]);
+    const [url, init] = fn.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/events");
+    expect(init).toMatchObject({ method: "POST", keepalive: true });
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(init.body as string)).toEqual([event]);
+  });
+
+  it("never throws, even when fetch throws synchronously or rejects", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", () => {
+      throw new TypeError("fetch unavailable");
+    });
+    expect(() => postEventsOnExit([event])).not.toThrow();
+
+    mockFetch(async () => {
+      throw new TypeError("network down");
+    });
+    expect(() => postEventsOnExit([event])).not.toThrow();
+    await new Promise((r) => setTimeout(r, 0)); // let the rejection be handled
+  });
+
+  it("does nothing for an empty batch", () => {
+    const fn = mockFetch(async () => new Response(null, { status: 202 }));
+    postEventsOnExit([]);
+    expect(fn).not.toHaveBeenCalled();
   });
 });

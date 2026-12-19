@@ -18,6 +18,7 @@
 | 2 | 시나리오 · 연결표 API (검증 · 승인 · 시드) | 백엔드 21 | `9fa705a` |
 | 3 | 익명 이벤트 수집 · 지표 | 백엔드 40 | `34a7f1c` |
 | 4 | 프론트 뼈대 · API 클라이언트 · 초대 이름 | 프론트 19 | `5299505` |
+| 5 | 가이드 엔진 로직 (단계 진행 · 잘못 누름 · 이벤트 큐) | 프론트 44 | (다음 작업 때 기입) |
 
 **기술 스택:** Java 17 · Spring Boot 4.2 · Spring Data JPA · Flyway · PostgreSQL 16 (Docker) · H2(테스트) · Next.js 16 · TypeScript · Tailwind · Vitest · Testing Library
 
@@ -206,11 +207,67 @@ export function parseInviteName(raw: string | null): string {
 
 ---
 
+## 5. 가이드 엔진 로직 (단계 진행 · 잘못 누름 · 이벤트 큐)
+
+### 무엇을 했나
+- `resolveSteps`: 시나리오(무엇을 할지)와 앱별 연결표(어디서 할지)를 합쳐, 그 앱의 순서대로 단계 목록을 만든다.
+- `createGuideMachine`: 가이드 한 번의 진행을 관리하는 상태 기계. 화면(DOM)을 전혀 모르고, "무엇이 눌렸다 / 값이 이렇게 바뀌었다"만 받아서 진행 여부를 판단하고 측정 이벤트를 낸다.
+- `createEventQueue`: 측정 이벤트를 모아서 2초마다 또는 10개가 쌓이면 보낸다. 페이지를 닫을 때 남은 것을 보낸다.
+- `postEventsOnExit`: 페이지 종료 시 전송(`fetch keepalive`).
+- 테스트 25개 추가(누적 프론트 44개). 테스트 데이터로 **백엔드의 실제 시나리오·연결표 JSON 파일**을 그대로 불러 쓴다.
+
+### 핵심 코드
+```ts
+// guideMachine.ts — 잘못 누름 판정: 막지도 벌주지도 않고 횟수만 기록
+onTap(elementKey) {
+  if (state.completed) return;                 // 다 끝난 뒤의 연타는 무시 → 완료 이벤트 1회 보장
+  const step = state.current!;
+  if (step.intent.completion.type === "value") {
+    if (valueMatched && elementKey === step.submitElementKey) { completeStep(); return; }
+    if (elementKey === step.elementKey) return; // 숫자 패드 누르기는 실수가 아니라 진행 중
+  } else if (elementKey === step.elementKey) {
+    completeStep(); return;
+  }
+  emit("wrong_tap", { intentKey: step.intent.key });
+}
+```
+```ts
+// guideMachine.ts — 값이 맞는 순간 강조를 '다음' 버튼으로 옮기고, 지우면 되돌린다
+const matches = digitsOnly(value) === digitsOnly(completion.expected); // "5,678" == "5678"
+if (matches !== valueMatched) {
+  valueMatched = matches;
+  update({ highlightKey: matches ? step.submitElementKey : step.elementKey });
+}
+```
+```ts
+// eventQueue.ts — 정해진 키만 필드 단위로 조립: 다른 값이 섞여 나갈 수 없다
+const event: GuideEvent = { sessionId, runId, scenarioId, appId, mode: base.getMode(), type, clientTs };
+if (extra?.intentKey !== undefined) event.intentKey = extra.intentKey;
+```
+
+### 면접 포인트
+- **"왜 상태 기계를 화면과 분리했나?"** → 이 엔진은 연습은행뿐 아니라 다른 은행 앱에도 끼워 넣는 "공용 모듈"이 목표다. 화면을 모르는 순수 로직이라 어떤 앱의 화면이든 "눌림/값 변화"만 전달하면 동작한다. 그리고 브라우저 없이 빠르게 테스트할 수 있다(12개 테스트가 수 밀리초).
+- **"같은 버튼을 연타하면 송금이 두 번 되나?"** → 마지막 단계 완료 뒤에는 모든 입력을 무시하게 만들어 `scenario_completed`가 정확히 한 번만 기록된다. 실제 금융 앱의 "이체 버튼 중복 클릭 방지"와 같은 문제의식이다. 테스트로 고정했다.
+- **"어르신이 계속 잘못 누르면?"** → 진행을 막거나 경고를 띄우지 않는다. 같은 안내가 계속 보이고, 잘못 누른 횟수만 기록한다. 이 횟수가 "어느 단계가 어려운가"를 보여주는 기획 지표가 된다.
+- **"숫자 패드를 누르는 것도 다른 곳을 누른 건데?"** → 값을 넣는 단계에서는 입력 영역 안의 탭을 실수로 세지 않는다. 이 구분이 없으면 지표가 전부 '실수'로 오염된다. 데이터 품질을 설계 단계에서 챙긴 사례.
+- **"React에 어떻게 붙이나?"** → 상태가 바뀔 때마다 새 객체를 만들고 구독 함수를 제공한다. React의 `useSyncExternalStore`와 바로 연결되는 구조다(Task 6).
+- **"왜 sendBeacon이 아니라 fetch keepalive?"** → 다른 도메인으로 보내는 beacon은 `application/json`을 실을 수 없고, 백엔드는 JSON만 받는다. `keepalive` fetch는 페이지가 닫혀도 요청이 살아남으면서 정상적인 CORS를 따른다. 계획을 그대로 따르지 않고 실제 제약을 확인해 바꾼 결정.
+- **"프론트와 백엔드 데이터가 어긋나면?"** → 프론트 테스트가 백엔드 리소스 폴더의 실제 JSON을 읽는다. 백엔드에서 시나리오를 바꾸면 프론트 테스트가 바로 깨져서 알려준다.
+
+### 내린 결정
+- 종료 시 전송을 `navigator.sendBeacon` → `fetch keepalive`로 변경(위 이유). 계획의 "sendBeacon" 표기와 다름.
+- `createEventQueue`에 종료용 전송 함수를 세 번째 인자로 주입 가능하게 함(테스트 용이성).
+- 값이 맞은 뒤 다시 지우면 강조를 입력칸으로 되돌림(계획에 없던 경우를 추가로 처리하고 테스트함).
+- solo 모드에서만 도움 요청이 의미 있음: guide 모드의 `requestHelp()`는 아무 일도 하지 않는다(안내가 이미 보이므로 이벤트도 내지 않음).
+- 전송에 실패한 이벤트는 다시 시도하지 않고 버린다(측정은 부가 기능).
+- 단계가 0개면 생성 시 에러(백엔드 검증이 막지만 방어).
+
+---
+
 ## 다음 작업 (예정)
 
 | 작업 | 내용 |
 |---|---|
-| 5 | 가이드 엔진 로직: 단계 진행, 잘못 누름, 혼자 해보기, 이벤트 큐 |
 | 6 | 가이드 모듈 UI: 앱에 끼우면 동작하는 코치마크 |
 | 7 | 연습은행 화면 |
 | 8 | 전체 흐름 연결: 초대 링크, 가이드 → 혼자 해보기, 마지막 질문 |

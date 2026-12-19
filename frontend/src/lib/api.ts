@@ -49,3 +49,22 @@ export async function postEvents(events: GuideEvent[]): Promise<void> {
     console.warn("postEvents failed", e);
   }
 }
+
+/**
+ * Sends the last events while the page is closing. Fire-and-forget, never throws.
+ * Uses fetch keepalive rather than navigator.sendBeacon: a cross-origin beacon cannot
+ * carry Content-Type: application/json, and the backend only accepts JSON.
+ */
+export function postEventsOnExit(events: GuideEvent[]): void {
+  if (events.length === 0) return;
+  try {
+    fetch(`${API_BASE_URL}/api/events`, {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(events),
+    }).catch((e) => console.warn("postEventsOnExit failed", e));
+  } catch (e) {
+    console.warn("postEventsOnExit failed", e);
+  }
+}
