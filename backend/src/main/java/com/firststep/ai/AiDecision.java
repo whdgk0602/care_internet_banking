@@ -29,7 +29,10 @@ public class AiDecision {
     @Column(name = "scenario_id", nullable = false)
     private String scenarioId;
 
-    /** CHAR(64) in the schema: without the JDBC type PostgreSQL schema validation fails (see Task 5). */
+    /**
+     * The cache key: SHA-256 of the screen's title and structure hash (see AiMappingService.cacheKeyOf).
+     * CHAR(64) in the schema: without the JDBC type PostgreSQL schema validation fails (see Task 5).
+     */
     @JdbcTypeCode(SqlTypes.CHAR)
     @Column(name = "screen_hash", nullable = false, length = 64)
     private String screenHash;

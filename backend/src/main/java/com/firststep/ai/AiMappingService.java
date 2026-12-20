@@ -1,8 +1,12 @@
 package com.firststep.ai;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -85,8 +89,9 @@ public class AiMappingService {
         Map<Long, AiDecision> used = new LinkedHashMap<>();
         Map<String, Candidate> best = new HashMap<>();
         for (AppScreen screen : captured) {
+            String cacheKey = cacheKeyOf(screen);
             Optional<AiDecision> cached = decisions.findFirstByScreenHashAndScenarioIdAndPromptVersionAndModelOrderByIdDesc(
-                    screen.getScreenHash(), scenarioId, ai.promptVersion(), ai.model());
+                    cacheKey, scenarioId, ai.promptVersion(), ai.model());
             AiDecision decision;
             AiScreenAnswer answer;
             if (cached.isPresent()) {
@@ -95,7 +100,7 @@ public class AiMappingService {
                 cacheHits++;
             } else {
                 answer = ai.mapScreen(scenario, ScreenForAi.from(screen));
-                decision = decisions.save(new AiDecision(appId, scenarioId, screen.getScreenHash(), ai.model(),
+                decision = decisions.save(new AiDecision(appId, scenarioId, cacheKey, ai.model(),
                         ai.promptVersion(), summaryOf(screen), jsonMapper.writeValueAsString(answer)));
                 aiCalls++;
             }
@@ -175,6 +180,21 @@ public class AiMappingService {
             }
         }
         return new AiMappingResult.Accuracy(correct, expected.size());
+    }
+
+    /**
+     * Cache key of one screen: its title and its element structure, because the AI reads both. Two
+     * screens with the same buttons but different titles (a done screen and an error notice, both with
+     * one "확인") must not share an answer. Stored in ai_decision.screen_hash.
+     */
+    static String cacheKeyOf(AppScreen screen) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest((screen.getTitle() + "\n" + screen.getScreenHash()).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is always available", e);
+        }
     }
 
     /** What the AI was shown, for the audit row: the title and refs only, never values. */

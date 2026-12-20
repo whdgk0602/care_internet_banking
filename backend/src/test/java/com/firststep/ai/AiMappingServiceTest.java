@@ -109,6 +109,23 @@ class AiMappingServiceTest {
     }
 
     @Test
+    void doesNotReuseAnAnswerForASameLookingScreenWithAnotherTitle() {
+        // Same buttons, different meaning: the AI reads the title too, so its answer must not carry over.
+        screens.replace("ai-title-a", dotoriScreens());
+        answerWith(dotoriAnswers());
+        service.generate("ai-title-a", SCENARIO);
+
+        List<com.firststep.screen.ScreenSnapshot> retitled = dotoriScreens().stream()
+                .map(s -> new com.firststep.screen.ScreenSnapshot("다른 앱 · " + s.title(), s.elements()))
+                .toList();
+        screens.replace("ai-title-b", retitled);
+        AiMappingResult second = service.generate("ai-title-b", SCENARIO);
+
+        assertThat(second.cacheHits()).isZero();
+        assertThat(second.aiCalls()).isEqualTo(8);
+    }
+
+    @Test
     void dropsInventedElementsAndIntentsAndRefusesADraftWhenAnIntentIsMissing() {
         screens.replace("ai-hallucinate", dotoriScreens());
         answerWith(with(dotoriAnswers(), "이체 비밀번호 입력",
