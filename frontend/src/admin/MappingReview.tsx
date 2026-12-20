@@ -169,7 +169,7 @@ function Review({ token }: { token: string }) {
 
 function Badge({ children, tone }: { children: string; tone: "money" | "handoff" }) {
   const style = tone === "money" ? "border-amber-700 text-amber-900" : "border-red-700 text-red-800";
-  return <span className={`mr-1 inline-block rounded-full border px-2 py-0.5 text-xs font-bold ${style}`}>{children}</span>;
+  return <span className={`mr-1 inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-bold ${style}`}>{children}</span>;
 }
 
 function Result({

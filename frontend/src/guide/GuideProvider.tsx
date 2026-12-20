@@ -9,9 +9,13 @@ export { useGuideState } from "./guideContext";
 
 const INTERACTIVE = "button, a, input, select, textarea, [role='button']";
 
-function nextFrame(cb: () => void) {
-  if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => cb());
-  else setTimeout(cb, 0);
+/**
+ * Runs right after the host app has handled this tap and React has committed it. Not a frame
+ * callback: a slow or throttled device can draw its next frame after a PIN screen has already
+ * moved on (300ms), and the last digit would never be read.
+ */
+function afterThisTap(cb: () => void) {
+  setTimeout(cb, 0);
 }
 
 /** In guide mode only the highlighted element (or the current input area) may receive the tap. */
@@ -48,9 +52,9 @@ export function GuideProvider({ machine, children }: { machine: GuideMachine; ch
   useEffect(() => {
     let disposed = false;
 
-    // Read the value one frame later, after the host app has re-rendered from this tap.
+    // Read the value after the host app has re-rendered from this tap.
     const reportValueSoon = () =>
-      nextFrame(() => {
+      afterThisTap(() => {
         if (disposed) return;
         const s = machine.state();
         if (s.completed || !s.current || s.current.intent.completion.type !== "value") return;

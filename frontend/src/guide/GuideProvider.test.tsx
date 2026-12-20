@@ -201,6 +201,35 @@ describe("GuideProvider", () => {
     expect(machine.state().completed).toBe(true);
   });
 
+  it("reads the last digit before the screen moves on, even when frames are slow", async () => {
+    // Found in the browser demo: a PIN screen leaves 300ms after the 4th digit, and a slow or
+    // throttled device can draw the next frame later than that. The value must not wait for a frame.
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0); // frames never come
+    const { machine } = makeMachine("guide", [
+      step("pin", "비밀번호 5678을 눌러요", { type: "value", expected: "5678" }),
+    ]);
+    function PinPad() {
+      const [pin, setPin] = useState("567");
+      return (
+        <div data-guide-key="pin" data-guide-value={pin}>
+          <button onClick={() => setPin((p) => p + "8")}>8</button>
+        </div>
+      );
+    }
+    render(
+      <GuideProvider machine={machine}>
+        <PinPad />
+      </GuideProvider>,
+    );
+
+    try {
+      fireEvent.click(screen.getByText("8"));
+      await waitFor(() => expect(machine.state().completed).toBe(true));
+    } finally {
+      raf.mockRestore();
+    }
+  });
+
   it("reads an input's value on input events", async () => {
     const { machine, onValue } = makeMachine("guide", [
       step("amount", "금액을 넣어요", { type: "value", expected: "50000" }),

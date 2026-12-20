@@ -27,7 +27,8 @@ import tools.jackson.databind.json.JsonMapper;
 @ConditionalOnProperty(name = "app.ai.provider", havingValue = "openrouter", matchIfMissing = true)
 public class OpenRouterMappingAi implements MappingAi {
 
-    private static final Duration TIMEOUT = Duration.ofSeconds(60);
+    /** Free models queue requests: one screen took over 60s in the demo, so allow two minutes. */
+    private static final Duration TIMEOUT = Duration.ofSeconds(120);
 
     private final RestClient client;
     private final String baseUrl;
@@ -91,7 +92,9 @@ public class OpenRouterMappingAi implements MappingAi {
         } catch (ResourceAccessException e) {
             throw new AiUnavailableException("OpenRouter could not be reached or timed out");
         } catch (RestClientException e) {
-            throw new AiUnavailableException("OpenRouter request failed");
+            // e.g. a read timeout while the body streams in; the type names the cause, never the key.
+            Throwable root = e.getMostSpecificCause();
+            throw new AiUnavailableException("OpenRouter request failed (" + root.getClass().getSimpleName() + ")");
         }
         return parser.parse(contentOf(response));
     }
