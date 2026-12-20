@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Scenario } from "@/guide/types";
@@ -112,6 +112,28 @@ describe("MappingReview", () => {
     expect(approveMapping).toHaveBeenCalledWith(42, "dev-admin");
     expect(await screen.findByText("승인했어요. 이제 /demo에서 이 연결표로 안내해요.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "승인하기" })).not.toBeInTheDocument();
+  });
+
+  it("ignores a slow result for an app the admin has left, so approval cannot hit the wrong draft", async () => {
+    let finish: (r: AiMappingResult) => void = () => {};
+    vi.mocked(generateAiMapping).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    render(<MappingReview />);
+    const user = await signInAndPick("도토리뱅크 (가상)");
+    await user.click(await screen.findByRole("button", { name: "AI 연결표 만들기" }));
+
+    await user.click(screen.getByRole("button", { name: "바다은행 (가상)" }));
+    await act(async () => finish(created));
+
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "승인하기" })).not.toBeInTheDocument();
+  });
+
+  it("names the app the draft belongs to", async () => {
+    render(<MappingReview />);
+    const user = await signInAndPick();
+    await user.click(await screen.findByRole("button", { name: "AI 연결표 만들기" }));
+
+    expect(await screen.findByRole("region", { name: "도토리뱅크 (가상) AI 연결표" })).toBeInTheDocument();
   });
 
   it("lists the errors and offers no approval when the AI mapping is incomplete", async () => {

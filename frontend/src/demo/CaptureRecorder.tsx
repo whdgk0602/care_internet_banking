@@ -10,7 +10,8 @@ export const CAPTURE_SETTLE_MS = 600;
 
 type SendState = { kind: "idle" } | { kind: "sending" } | { kind: "sent"; count: number } | { kind: "error"; text: string };
 
-const keyOf = (s: ScreenSnapshot) => s.elements.map((e) => e.ref).sort().join("\n");
+/** Title + structure, like the server's AI cache key: same buttons under another title is another screen. */
+const keyOf = (s: ScreenSnapshot) => `${s.title}\n${s.elements.map((e) => e.ref).sort().join("\n")}`;
 
 const noSubscribe = () => () => {};
 /** The server cannot see sessionStorage: "unknown" there, so the first client render matches it. */

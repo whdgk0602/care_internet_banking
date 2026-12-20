@@ -105,9 +105,10 @@ public class AiMappingService {
                 aiCalls++;
             }
             used.put(decision.getId(), decision);
-            collect(screen, answer, intents.keySet(), best);
+            collect(screen, answer, intents, best);
         }
 
+        dropSharedElements(best);
         List<Candidate> chosen = best.values().stream()
                 .sorted(Comparator.comparingInt((Candidate c) -> c.screen().getSeq())
                         .thenComparingInt(c -> scenarioOrder.get(c.intentKey())))
@@ -131,21 +132,44 @@ public class AiMappingService {
     }
 
     /** Keeps only proposals that point at something really on this screen; the most confident per intent wins. */
-    private static void collect(AppScreen screen, AiScreenAnswer answer, Set<String> intentKeys, Map<String, Candidate> best) {
+    private static void collect(AppScreen screen, AiScreenAnswer answer, Map<String, Intent> intents, Map<String, Candidate> best) {
         if (answer == null || answer.placements() == null) {
             return;
         }
         Set<String> refs = screen.getElements().stream().map(SnapshotElement::ref).collect(Collectors.toSet());
         for (AiPlacement p : answer.placements()) {
-            if (p == null || !intentKeys.contains(p.intentKey()) || !refs.contains(p.elementRef())
+            if (p == null || !intents.containsKey(p.intentKey()) || !refs.contains(p.elementRef())
                     || !(p.confidence() >= 0 && p.confidence() <= 1)) {
                 continue;
             }
-            String submit = refs.contains(p.submitElementRef()) ? p.submitElementRef() : null;
+            // Only a value step confirms with a separate button; a stray submit is dropped, not the draft.
+            boolean submitAllowed = intents.get(p.intentKey()).completion().isValue()
+                    && refs.contains(p.submitElementRef()) && !p.submitElementRef().equals(p.elementRef());
+            String submit = submitAllowed ? p.submitElementRef() : null;
             Candidate candidate = new Candidate(p.intentKey(), screen, p.elementRef(), submit, p.confidence(), p.reason());
             Candidate previous = best.get(p.intentKey());
             if (previous == null || candidate.confidence() > previous.confidence()) {
                 best.put(p.intentKey(), candidate); // a tie keeps the earlier screen
+            }
+        }
+    }
+
+    /**
+     * One element serves one step: two steps on the same element would leave the person stuck on the
+     * second. The more confident claim keeps it; the other intent goes missing, so no draft is made.
+     */
+    private static void dropSharedElements(Map<String, Candidate> best) {
+        Map<String, Candidate> byElement = new HashMap<>();
+        for (Candidate c : List.copyOf(best.values())) {
+            String place = c.screen().getSeq() + "\n" + c.elementRef();
+            Candidate other = byElement.get(place);
+            if (other == null) {
+                byElement.put(place, c);
+            } else if (c.confidence() > other.confidence()) {
+                best.remove(other.intentKey());
+                byElement.put(place, c);
+            } else {
+                best.remove(c.intentKey());
             }
         }
     }

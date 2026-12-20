@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DEMO_APPS, DEMO_SCENARIO_ID, type DemoAppId } from "@/demo/demoApps";
 import {
   approveMapping,
@@ -18,7 +18,7 @@ const APP_IDS = Object.keys(DEMO_APPS) as DemoAppId[];
 type Generation =
   | { kind: "idle" }
   | { kind: "working" }
-  | { kind: "done"; result: AiMappingResult }
+  | { kind: "done"; appId: DemoAppId; result: AiMappingResult }
   | { kind: "error"; message: string };
 
 type Approval = "idle" | "working" | "done" | "failed";
@@ -73,22 +73,32 @@ function Review({ token }: { token: string }) {
     };
   }, []);
 
+  // Each app pick or AI request gets a number; an answer that arrives after a newer pick is dropped,
+  // so a slow draft for one app can never appear (and be approved) under another.
+  const latest = useRef(0);
+
   const pick = (id: DemoAppId) => {
+    const request = ++latest.current;
     setAppId(id);
     setScreens(null);
     setScreensFailed(false);
     setGeneration({ kind: "idle" });
     setApproval("idle");
-    fetchScreens(id, token).then(setScreens, () => setScreensFailed(true));
+    fetchScreens(id, token).then(
+      (list) => request === latest.current && setScreens(list),
+      () => request === latest.current && setScreensFailed(true),
+    );
   };
 
   const generate = () => {
     if (!appId) return;
+    const request = ++latest.current;
+    const forApp = appId;
     setGeneration({ kind: "working" });
     setApproval("idle");
-    generateAiMapping(appId, DEMO_SCENARIO_ID, token).then(
-      (result) => setGeneration({ kind: "done", result }),
-      (e: unknown) => setGeneration({ kind: "error", message: generationError(e) }),
+    generateAiMapping(forApp, DEMO_SCENARIO_ID, token).then(
+      (result) => request === latest.current && setGeneration({ kind: "done", appId: forApp, result }),
+      (e: unknown) => request === latest.current && setGeneration({ kind: "error", message: generationError(e) }),
     );
   };
 
@@ -157,6 +167,7 @@ function Review({ token }: { token: string }) {
       )}
       {generation.kind === "done" && (
         <Result
+          appName={DEMO_APPS[generation.appId].name}
           result={generation.result}
           guideTexts={guideTexts}
           approval={approval}
@@ -173,11 +184,13 @@ function Badge({ children, tone }: { children: string; tone: "money" | "handoff"
 }
 
 function Result({
+  appName,
   result,
   guideTexts,
   approval,
   onApprove,
 }: {
+  appName: string;
   result: AiMappingResult;
   guideTexts: Record<string, string>;
   approval: Approval;
@@ -185,7 +198,8 @@ function Result({
 }) {
   const { mappingId } = result;
   return (
-    <section aria-label="AI 연결표" className="flex flex-col gap-3">
+    <section aria-label={`${appName} AI 연결표`} className="flex flex-col gap-3">
+      <h2 className="text-lg font-bold">{appName} · AI 연결표 초안</h2>
       <div className="flex flex-wrap gap-4 text-sm text-stone-700">
         <p>
           AI 호출 {result.aiCalls} · 캐시 {result.cacheHits}

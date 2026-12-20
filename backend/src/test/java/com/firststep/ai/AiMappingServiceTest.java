@@ -154,6 +154,48 @@ class AiMappingServiceTest {
     }
 
     @Test
+    void dropsOnlyAStraySubmitOnATapIntent() {
+        // A tap step never has a submit: drop the stray submit, not the whole draft (review M2).
+        screens.replace("ai-tap-submit", dotoriScreens());
+        answerWith(with(dotoriAnswers(), "안녕하세요!", place("open-transfer", "@button:이체", "@button:홈", 0.95)));
+
+        AiMappingResult result = service.generate("ai-tap-submit", SCENARIO);
+
+        assertThat(result.errors()).isEmpty();
+        AiMappingResult.AiStep open = result.steps().stream().filter(s -> s.intentKey().equals("open-transfer")).findFirst().orElseThrow();
+        assertThat(open.submitElementKey()).isNull();
+    }
+
+    @Test
+    void neverLetsTwoIntentsShareOneElement() {
+        // Two steps on one element would leave a senior stuck on the second (review M3): keep the
+        // more confident one; the other goes missing and no draft is made.
+        screens.replace("ai-shared", dotoriScreens());
+        Map<String, List<AiPlacement>> answers = with(dotoriAnswers(), "어디로 보낼까요?",
+                place("select-bank", "@button:새싹은행", 0.96),
+                place("enter-account", "@button:새싹은행", 0.7));
+        answerWith(answers);
+
+        AiMappingResult result = service.generate("ai-shared", SCENARIO);
+
+        assertThat(result.mappingId()).isNull();
+        assertThat(result.errors()).contains("Missing intent: enter-account");
+        assertThat(result.steps()).filteredOn(s -> s.elementKey().equals("@button:새싹은행")).hasSize(1);
+    }
+
+    @Test
+    void storesALongModelName() {
+        // Some OpenRouter model ids are longer than 50 characters (review M1).
+        when(ai.model()).thenReturn("cognitivecomputations/dolphin-mistral-24b-venice-edition:free-extra");
+        screens.replace("ai-long-model", dotoriScreens());
+        answerWith(dotoriAnswers());
+
+        AiMappingResult result = service.generate("ai-long-model", SCENARIO);
+
+        assertThat(result.mappingId()).isNotNull();
+    }
+
+    @Test
     void dropsConfidenceOutsideZeroToOne() {
         screens.replace("ai-confidence", dotoriScreens());
         answerWith(with(dotoriAnswers(), "이대로 보낼까요?", place("confirm", "@button:보내기", 1.5)));

@@ -88,6 +88,33 @@ describe("CaptureRecorder", () => {
     expect(screen.getByText("2개 화면을 보냈어요")).toBeInTheDocument();
   });
 
+  it("keeps two screens with the same buttons but different titles (an intro and a done screen)", async () => {
+    sessionStorage.setItem(ADMIN_TOKEN_KEY, "dev-admin");
+    const Screen = ({ title }: { title: string }) => (
+      <div>
+        <h1>{title}</h1>
+        <button type="button">확인</button>
+      </div>
+    );
+    const { rerender } = render(
+      <>
+        <CaptureRecorder appId="x" />
+        <Screen title="환영해요" />
+      </>,
+    );
+    await settle();
+    rerender(
+      <>
+        <CaptureRecorder appId="x" />
+        <Screen title="다 보냈어요" />
+      </>,
+    );
+    await act(async () => {}); // let the observer see the title change before the clock moves
+    await settle();
+
+    expect(screen.getByText("수집한 화면 2개")).toBeInTheDocument();
+  });
+
   it("asks for the admin token first and records nothing without it", async () => {
     render(
       <>
