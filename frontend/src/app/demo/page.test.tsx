@@ -9,6 +9,12 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   fetchMapping: vi.fn(),
 }));
 
+// The backend counts as awake: waiting for a sleeping one is BackendGate's own test.
+vi.mock("@/lib/backendWake", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/backendWake")>()),
+  waitForBackend: vi.fn(async () => true),
+}));
+
 const mapping = (appId: string, source: AppMapping["source"]): AppMapping => ({
   id: 1,
   appId,
@@ -28,8 +34,9 @@ beforeEach(() => {
 });
 
 describe("/demo", () => {
-  it("shows the three apps side by side, each in its own phone frame", () => {
+  it("shows the three apps side by side, each in its own phone frame", async () => {
     render(<DemoPage />);
+    await screen.findByRole("region", { name: "연습은행" });
 
     const frames = document.querySelectorAll("iframe");
     expect([...frames].map((f) => f.getAttribute("src"))).toEqual([
@@ -41,6 +48,7 @@ describe("/demo", () => {
 
   it("labels each app with where its mapping came from", async () => {
     render(<DemoPage />);
+    await screen.findByRole("region", { name: "연습은행" });
 
     const card = (name: string) => within(screen.getByRole("region", { name }));
     expect(await card("연습은행").findByText("연결표: 수동")).toBeInTheDocument();

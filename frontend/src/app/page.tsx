@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { WakeBackend } from "@/components/WakeBackend";
 
 export default function Home() {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 bg-stone-50 p-6">
+      <WakeBackend />
       <p className="text-lg font-bold text-violet-800">은행 연습장</p>
       <h1 className="text-[30px] font-bold leading-snug text-stone-900">
         은행 앱, 가짜 돈으로
