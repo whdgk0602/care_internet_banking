@@ -34,7 +34,7 @@
 | 18 | [계획 2] OpenRouter 연결(무료 모델) + 공용 프롬프트 | 백엔드 107 | `3694b3a` |
 | 19 | [계획 2] AI 연결표 검토·승인 화면 | 프론트 147 · 백엔드 107 | `8e1c98d` |
 | 20 | [계획 2] 무료 모델로 전체 시연 — 정확도 · 조정 · 처음 보는 앱 | 프론트 148 · 백엔드 108 | `0dc68ad` |
-| 21 | [계획 2] 브랜치 전체 리뷰 반영 | 프론트 151 · 백엔드 111 | (다음 작업 때 기입) |
+| 21 | [계획 2] 브랜치 전체 리뷰 반영 | 프론트 151 · 백엔드 111 | `f1f722c` |
 
 **기술 스택:** Java 17 · Spring Boot 4.2 · Spring Data JPA · Flyway · PostgreSQL 16 (Docker) · H2(테스트) · Next.js 16 · TypeScript · Tailwind · Vitest · Testing Library
 
