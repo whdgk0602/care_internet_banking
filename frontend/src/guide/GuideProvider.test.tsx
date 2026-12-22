@@ -16,6 +16,8 @@ function step(
     screen: "s",
     elementKey: key,
     submitElementKey: null,
+    stage: 0,
+    confidence: null,
   };
 }
 
@@ -199,6 +201,35 @@ describe("GuideProvider", () => {
     expect(machine.state().completed).toBe(true);
   });
 
+  it("reads the last digit before the screen moves on, even when frames are slow", async () => {
+    // Found in the browser demo: a PIN screen leaves 300ms after the 4th digit, and a slow or
+    // throttled device can draw the next frame later than that. The value must not wait for a frame.
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0); // frames never come
+    const { machine } = makeMachine("guide", [
+      step("pin", "비밀번호 5678을 눌러요", { type: "value", expected: "5678" }),
+    ]);
+    function PinPad() {
+      const [pin, setPin] = useState("567");
+      return (
+        <div data-guide-key="pin" data-guide-value={pin}>
+          <button onClick={() => setPin((p) => p + "8")}>8</button>
+        </div>
+      );
+    }
+    render(
+      <GuideProvider machine={machine}>
+        <PinPad />
+      </GuideProvider>,
+    );
+
+    try {
+      fireEvent.click(screen.getByText("8"));
+      await waitFor(() => expect(machine.state().completed).toBe(true));
+    } finally {
+      raf.mockRestore();
+    }
+  });
+
   it("reads an input's value on input events", async () => {
     const { machine, onValue } = makeMachine("guide", [
       step("amount", "금액을 넣어요", { type: "value", expected: "50000" }),
@@ -324,5 +355,115 @@ describe("GuideProvider", () => {
     act(() => machine.onTap("start"));
 
     expect(screen.getByText("단계 1")).toBeInTheDocument();
+  });
+});
+
+describe("GuideProvider: money-step hand-off", () => {
+  it("tells the person to ask family or staff, without dimming or blocking the screen", () => {
+    const onPin = vi.fn();
+    const pinStep: ResolvedStep = {
+      ...step("pin", "비밀번호를 눌러요"),
+      intent: { key: "pin", guideText: "비밀번호를 눌러요", moneyCritical: true, completion: { type: "tap" } },
+      confidence: 0.4,
+    };
+    const machine = createGuideMachine({ steps: [pinStep], mode: "guide", emit: () => {} });
+    render(
+      <GuideProvider machine={machine}>
+        <button data-guide-key="pin">비밀번호</button>
+        <button onClick={onPin}>다른 버튼</button>
+      </GuideProvider>,
+    );
+
+    expect(screen.getByText("이 단계는 안내가 확실하지 않아요. 가족이나 상담원에게 물어보세요.")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("guide-overlay")).toHaveLength(0);
+    expect(screen.queryByTestId("guide-ring")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "다른 버튼" }));
+    expect(onPin).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("GuideProvider: disabled submit button (review M2)", () => {
+  it("keeps the step's own guide text while the submit button is disabled", async () => {
+    const machine = createGuideMachine({
+      steps: [{ ...step("acct", "계좌번호를 눌러요", { type: "value", expected: "321" }), submitElementKey: "next" }],
+      mode: "guide",
+      emit: () => {},
+    });
+    render(
+      <GuideProvider machine={machine}>
+        <div data-guide-key="acct" data-guide-value="321" />
+        <button data-guide-key="next" disabled>
+          다음
+        </button>
+      </GuideProvider>,
+    );
+
+    act(() => machine.onValue("acct", "321"));
+
+    await waitFor(() => expect(screen.getByText("계좌번호를 눌러요")).toBeInTheDocument());
+    expect(screen.queryByText(/잘 넣었어요/)).not.toBeInTheDocument();
+  });
+});
+
+describe("GuideProvider: apps without guide keys", () => {
+  it("knows which step element was tapped through semantic locators", () => {
+    const emitted: string[] = [];
+    const onSend = vi.fn();
+    const machine = createGuideMachine({
+      steps: [
+        { ...step("@button:시작", "시작을 눌러요"), intent: { ...step("x", "시작을 눌러요").intent, key: "start" } },
+        { ...step("@button:보내기", "보내기를 눌러요"), intent: { ...step("x", "보내기를 눌러요").intent, key: "send" } },
+      ],
+      mode: "guide",
+      emit: (type) => emitted.push(type),
+    });
+    render(
+      <GuideProvider machine={machine}>
+        <button>
+          <span>시작</span>
+        </button>
+        <button onClick={onSend}>보내기</button>
+        <button>내역</button>
+      </GuideProvider>,
+    );
+
+    fireEvent.click(screen.getByText("시작")); // a tap on the label inside the button
+    expect(machine.state().index).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "내역" }));
+    expect(emitted.filter((t) => t === "wrong_tap")).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "보내기" }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(machine.state().completed).toBe(true);
+  });
+});
+
+describe("GuideProvider: submit tapped right after the last digit", () => {
+  it("reads the value on the spot instead of blocking a fast submit tap", () => {
+    const onNext = vi.fn();
+    const machine = createGuideMachine({
+      steps: [
+        { ...step("amount", "금액을 눌러요", { type: "value", expected: "500" }), submitElementKey: "next" },
+        step("done", "확인을 눌러요"),
+      ],
+      mode: "guide",
+      emit: () => {},
+    });
+    render(
+      <GuideProvider machine={machine}>
+        <div data-guide-key="amount" data-guide-value="500" />
+        <button data-guide-key="next" onClick={onNext}>
+          다음
+        </button>
+      </GuideProvider>,
+    );
+
+    // No frame has passed since the value appeared: the guide has not read it yet.
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+
+    expect(onNext).toHaveBeenCalledTimes(1);
+    expect(machine.state().index).toBe(1);
   });
 });

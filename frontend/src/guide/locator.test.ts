@@ -1,0 +1,122 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { findGuideElement } from "./guideContext";
+import { locate, sanitizeText, takeSnapshot } from "./locator";
+
+function mount(html: string) {
+  document.body.innerHTML = html;
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("sanitizeText", () => {
+  it("masks runs of three or more digits, keeping separators inside the run", () => {
+    expect(sanitizeText("잔액 1,250,000원")).toBe("잔액 #원");
+    expect(sanitizeText("321-0123-4567")).toBe("#");
+  });
+
+  it("keeps short numbers that carry no account or balance", () => {
+    expect(sanitizeText("1")).toBe("1");
+    expect(sanitizeText("2단계")).toBe("2단계");
+  });
+
+  it("collapses whitespace and caps the length at 40", () => {
+    expect(sanitizeText("  받는   분\n 고르기 ")).toBe("받는 분 고르기");
+    expect(sanitizeText("가".repeat(50))).toHaveLength(40);
+  });
+});
+
+describe("takeSnapshot", () => {
+  it("lists buttons, value fields and inputs by role and name, skipping the number pad inside a field", () => {
+    mount(`
+      <button>보내기</button>
+      <div aria-label="받는 분 계좌번호" data-guide-value="">
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => `<button>${d}</button>`).join("")}
+      </div>
+      <input placeholder="이름" />
+    `);
+
+    expect(takeSnapshot().elements.map((e) => e.ref)).toEqual([
+      "@button:보내기",
+      "@field:받는 분 계좌번호",
+      "@textbox:이름",
+    ]);
+  });
+
+  it("names an input by its label and a link by its text", () => {
+    mount(`<label for="memo">받는 분에게 표시</label><input id="memo" /><a href="/x">내역 보기</a>`);
+
+    expect(takeSnapshot().elements.map((e) => [e.ref, e.role, e.name])).toEqual([
+      ["@textbox:받는 분에게 표시", "textbox", "받는 분에게 표시"],
+      ["@link:내역 보기", "link", "내역 보기"],
+    ]);
+  });
+
+  it("tells two buttons with the same name apart, and locate finds the same one", () => {
+    mount(`<button id="a">다음</button><button id="b">다음</button>`);
+
+    expect(takeSnapshot().elements.map((e) => e.ref)).toEqual(["@button:다음", "@button:다음#2"]);
+    expect(locate("@button:다음#2")?.id).toBe("b");
+    expect(locate("@button:다음")?.id).toBe("a");
+  });
+
+  it("names a button by its visible text without decorative aria-hidden marks, like a screen reader", () => {
+    mount(`<button>돈 보내기<span aria-hidden="true">›</span></button>`);
+
+    expect(takeSnapshot().elements.map((e) => e.ref)).toEqual(["@button:돈 보내기"]);
+    expect(locate("@button:돈 보내기")?.tagName).toBe("BUTTON");
+  });
+
+  it("leaves out the guide's own UI and hidden elements", () => {
+    mount(`
+      <div data-guide-ui=""><button>다시 보기</button></div>
+      <button hidden>숨김</button>
+      <div aria-hidden="true"><button>가림</button></div>
+      <button>확인</button>
+    `);
+
+    expect(takeSnapshot().elements.map((e) => e.ref)).toEqual(["@button:확인"]);
+  });
+
+  it("keeps the app's own guide key for scoring, only when there is one", () => {
+    mount(`<button data-guide-key="home-send">이체</button><button>내역</button>`);
+
+    expect(takeSnapshot().elements).toEqual([
+      { ref: "@button:이체", role: "button", name: "이체", guideKey: "home-send" },
+      { ref: "@button:내역", role: "button", name: "내역" },
+    ]);
+  });
+
+  it("takes the screen title from the first h1, else the first h2", () => {
+    mount(`<h2>보낼 금액</h2><h1>도토리뱅크 (가상)</h1>`);
+    expect(takeSnapshot().title).toBe("도토리뱅크 (가상)");
+
+    mount(`<h2>보낼 금액</h2>`);
+    expect(takeSnapshot().title).toBe("보낼 금액");
+
+    mount(`<button>확인</button>`);
+    expect(takeSnapshot().title).toBe("");
+  });
+
+  it("never carries balances, account numbers or typed values", () => {
+    mount(`
+      <h1>잔액 1,250,000원</h1>
+      <button>잔액 1,250,000원</button>
+      <div aria-label="보낼 금액" data-guide-value="50000"><span>50,000원</span></div>
+      <input aria-label="계좌" value="32101234567" />
+    `);
+
+    expect(JSON.stringify(takeSnapshot())).not.toMatch(/\d{3,}/);
+  });
+});
+
+describe("findGuideElement", () => {
+  it("finds an element by semantic locator or by data-guide-key", () => {
+    mount(`<button>보내기</button><button data-guide-key="send">이체</button>`);
+
+    expect(findGuideElement("@button:보내기")?.textContent).toBe("보내기");
+    expect(findGuideElement("send")?.textContent).toBe("이체");
+    expect(findGuideElement("@button:없음")).toBeNull();
+  });
+});

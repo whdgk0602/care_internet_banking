@@ -6,11 +6,13 @@ const PIN_LENGTH = 4;
 
 /** Four-digit PIN that moves on by itself when right, and asks again (never locks) when wrong. */
 export function PinEntry({
+  label,
   guideKey,
   expected,
   onSuccess,
 }: {
-  guideKey: string;
+  label: string;
+  guideKey?: string;
   expected: string;
   onSuccess: () => void;
 }) {
@@ -44,6 +46,7 @@ export function PinEntry({
         {wrong ? "다시 눌러주세요" : ""}
       </p>
       <NumberField
+        label={label}
         guideKey={guideKey}
         value={pin}
         maxLength={PIN_LENGTH}

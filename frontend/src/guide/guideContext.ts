@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { GuideMachine, GuideState } from "./guideMachine";
+import { locate } from "./locator";
 
 export type GuideContextValue = {
   machine: GuideMachine;
@@ -23,8 +24,12 @@ export function useGuideState(): GuideState {
   return useSyncExternalStore(machine.subscribe, machine.state, machine.state);
 }
 
-/** Finds the on-screen element an app marked with data-guide-key. */
+/**
+ * Finds the on-screen element for a mapping key: a semantic locator ("@button:보내기") for apps
+ * without guide ids, otherwise the element the app marked with data-guide-key.
+ */
 export function findGuideElement(key: string): HTMLElement | null {
+  if (key.startsWith("@")) return locate(key);
   return document.querySelector<HTMLElement>(`[data-guide-key="${CSS.escape(key)}"]`);
 }
 

@@ -43,6 +43,10 @@ public class AppMapping {
     @Column(name = "approved_at")
     private Instant approvedAt;
 
+    /** Who approved it. Null for mappings approved before this column existed. */
+    @Column(name = "approved_by")
+    private String approvedBy;
+
     protected AppMapping() {
     }
 
@@ -55,9 +59,10 @@ public class AppMapping {
         this.createdAt = Instant.now();
     }
 
-    public void approve() {
+    public void approve(String approvedBy) {
         this.status = MappingStatus.APPROVED;
         this.approvedAt = Instant.now();
+        this.approvedBy = approvedBy;
     }
 
     public void retire() {
@@ -72,4 +77,5 @@ public class AppMapping {
     public MappingSource getSource() { return source; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getApprovedAt() { return approvedAt; }
+    public String getApprovedBy() { return approvedBy; }
 }

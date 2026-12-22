@@ -1,4 +1,8 @@
+import type { ScreenSnapshot } from "@/guide/locator";
 import { API_BASE_URL, ApiError } from "./api";
+
+/** Where the owner's admin token is kept for this browser tab (set on the metrics page). */
+export const ADMIN_TOKEN_KEY = "firststep.adminToken";
 
 export type StepMetric = { intentKey: string; started: number; completed: number; wrongTaps: number };
 
@@ -22,4 +26,79 @@ export async function fetchMetrics(scenarioId: string, appId: string, token: str
   }
   if (!response.ok) throw new ApiError(`Request failed for ${path}`, response.status);
   return (await response.json()) as ScenarioMetrics;
+}
+
+/** Replaces the captured screens of a demo app. A wrong token is ApiError with status 401. */
+export async function putScreens(appId: string, screens: ScreenSnapshot[], token: string): Promise<{ count: number }> {
+  const path = `/api/apps/${encodeURIComponent(appId)}/screens`;
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method: "PUT",
+      headers: { "X-Admin-Token": token, "Content-Type": "application/json" },
+      body: JSON.stringify({ screens }),
+    });
+  } catch (e) {
+    throw new ApiError(`Network error for ${path}: ${String(e)}`, null);
+  }
+  if (!response.ok) throw new ApiError(`Request failed for ${path}`, response.status);
+  return (await response.json()) as { count: number };
+}
+
+export type ScreenSummary = { seq: number; title: string; screenHash: string; elementCount: number; capturedAt: string };
+
+export type AiStep = {
+  intentKey: string;
+  screen: string;
+  elementKey: string;
+  submitElementKey: string | null;
+  confidence: number;
+  reason: string;
+  moneyCritical: boolean;
+  handoff: boolean;
+};
+
+export type AiMappingResult = {
+  mappingId: number | null;
+  steps: AiStep[];
+  errors: string[];
+  accuracy: { correct: number; total: number } | null;
+  aiCalls: number;
+  cacheHits: number;
+};
+
+async function adminRequest(path: string, token: string, method: "GET" | "POST"): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE_URL}${path}`, { method, headers: { "X-Admin-Token": token } });
+  } catch (e) {
+    throw new ApiError(`Network error for ${path}: ${String(e)}`, null);
+  }
+}
+
+/** The app's captured screens, oldest first. A wrong token is ApiError with status 401. */
+export async function fetchScreens(appId: string, token: string): Promise<ScreenSummary[]> {
+  const path = `/api/apps/${encodeURIComponent(appId)}/screens`;
+  const response = await adminRequest(path, token, "GET");
+  if (!response.ok) throw new ApiError(`Request failed for ${path}`, response.status);
+  return ((await response.json()) as { screens: ScreenSummary[] }).screens;
+}
+
+/**
+ * Asks the AI for a draft mapping. 201 (draft made) and 422 (incomplete, with errors) both come back
+ * as a result; 409 (no screens), 503 (AI unavailable) and others are ApiError with the status.
+ */
+export async function generateAiMapping(appId: string, scenarioId: string, token: string): Promise<AiMappingResult> {
+  const path = `/api/apps/${encodeURIComponent(appId)}/scenarios/${encodeURIComponent(scenarioId)}/ai-mappings`;
+  const response = await adminRequest(path, token, "POST");
+  if (response.status !== 201 && response.status !== 422) {
+    throw new ApiError(`Request failed for ${path}`, response.status);
+  }
+  return (await response.json()) as AiMappingResult;
+}
+
+/** Approves a draft: it replaces the app's approved mapping. */
+export async function approveMapping(id: number, token: string): Promise<void> {
+  const path = `/api/mappings/${id}/approve`;
+  const response = await adminRequest(path, token, "POST");
+  if (!response.ok) throw new ApiError(`Request failed for ${path}`, response.status);
 }

@@ -23,24 +23,26 @@ export function NumberPad({ onDigit, onBackspace }: { onDigit: (d: string) => vo
 }
 
 /**
- * Display + number pad in one element that carries the guide key and the current value.
- * The guide treats taps anywhere inside it as typing, not as mistakes.
+ * Display + number pad in one labelled group that carries the current value (and the guide key,
+ * when the app uses them). The guide treats taps anywhere inside it as typing, not as mistakes.
  */
 export function NumberField({
+  label,
   guideKey,
   value,
   maxLength,
   onChange,
   display,
 }: {
-  guideKey: string;
+  label: string;
+  guideKey?: string;
   value: string;
   maxLength: number;
   onChange: (next: string) => void;
   display: ReactNode;
 }) {
   return (
-    <div data-guide-key={guideKey} data-guide-value={value} className="flex flex-col gap-4 rounded-3xl bg-stone-100 p-4">
+    <div role="group" aria-label={label} data-guide-key={guideKey} data-guide-value={value} className="flex flex-col gap-4 rounded-3xl bg-stone-100 p-4">
       <div aria-live="polite" className="flex min-h-16 items-center justify-center rounded-2xl bg-white px-3 text-3xl font-bold text-stone-900">
         {display}
       </div>

@@ -15,3 +15,10 @@ app:
   admin-token: ${ADMIN_TOKEN:}
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
+  ai:
+    provider: ${AI_PROVIDER:openrouter}
+    openrouter:
+      base-url: https://openrouter.ai/api/v1
+      # Keys only from the environment; never commit them.
+      api-key: ${OPENROUTER_API_KEY:}
+      model: ${OPENROUTER_MODEL:}

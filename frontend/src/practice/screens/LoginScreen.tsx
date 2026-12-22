@@ -7,7 +7,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
     <div className={screenBox}>
       <h1 className={title}>비밀번호로 들어가기</h1>
       <p className={body}>연습 비밀번호는 {LOGIN_PIN}예요.</p>
-      <PinEntry guideKey="login-pin" expected={LOGIN_PIN} onSuccess={onSuccess} />
+      <PinEntry label="간편비밀번호" guideKey="login-pin" expected={LOGIN_PIN} onSuccess={onSuccess} />
     </div>
   );
 }

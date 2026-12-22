@@ -23,6 +23,8 @@ export interface MappingStep {
   screen: string;
   elementKey: string;
   submitElementKey?: string;
+  /** The AI's 0-1 certainty for an AI-made step; absent for a hand-made one. */
+  confidence?: number;
 }
 
 export interface AppMapping {

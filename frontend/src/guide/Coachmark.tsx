@@ -80,21 +80,27 @@ function objectParticle(word: string): string {
 }
 
 /** Once the value matches, the step's last action is its submit button: say so, by the button's own label. */
+export const HANDOFF_TEXT = "이 단계는 안내가 확실하지 않아요. 가족이나 상담원에게 물어보세요.";
+
 function bubbleText(guideText: string, submitReady: boolean, submitKey: string | null): string {
   if (!submitReady || submitKey === null) return guideText;
-  const label = findGuideElement(submitKey)?.textContent?.trim();
+  const submit = findGuideElement(submitKey);
+  // A disabled button cannot be pressed yet (e.g. a wrong bank chosen): keep the step's own guide.
+  if (submit?.matches(":disabled")) return guideText;
+  const label = submit?.textContent?.trim();
   return label ? `잘 넣었어요! 이제 '${label}'${objectParticle(label)} 눌러요.` : "잘 넣었어요! 이제 표시된 버튼을 눌러요.";
 }
 
 export function Coachmark() {
   const { machine, pulse, replay } = useGuideContext();
   const state = useGuideState();
-  const box = useTargetBox(state.completed ? null : state.highlightKey);
+  // On a hand-off step nothing is highlighted; the bubble still sits next to the step's element.
+  const box = useTargetBox(state.completed ? null : (state.highlightKey ?? state.current?.elementKey ?? null));
   const targetMissing = useTargetMissing(state.highlightKey, box, !state.completed && state.mode === "guide");
 
   if (state.completed || state.current === null) return null;
 
-  const showOverlay = state.mode === "guide";
+  const showOverlay = state.mode === "guide" && !state.handoff;
   const showBubble = state.helpVisible && box !== null;
   const wrongTap = () => {
     machine.onTap(null);
@@ -109,7 +115,7 @@ export function Coachmark() {
   };
   const { submitElementKey } = state.current;
   const submitReady = submitElementKey !== null && state.highlightKey === submitElementKey;
-  const text = bubbleText(state.current.intent.guideText, submitReady, submitElementKey);
+  const text = state.handoff ? HANDOFF_TEXT : bubbleText(state.current.intent.guideText, submitReady, submitElementKey);
   const placeBelow = box === null || box.top + box.height + BUBBLE_SPACE < window.innerHeight;
 
   return (
@@ -144,7 +150,7 @@ export function Coachmark() {
         </div>
       )}
 
-      {hole && (showOverlay || showBubble) && (
+      {hole && !state.handoff && (showOverlay || showBubble) && (
         <div data-guide-ui="" data-testid="guide-ring" aria-hidden="true"
           className="guide-ring pointer-events-none fixed z-[1000] rounded-2xl border-4 border-yellow-300"
           style={hole} />
