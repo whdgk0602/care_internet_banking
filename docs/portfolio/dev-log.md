@@ -35,6 +35,7 @@
 | 19 | [계획 2] AI 연결표 검토·승인 화면 | 프론트 147 · 백엔드 107 | `8e1c98d` |
 | 20 | [계획 2] 무료 모델로 전체 시연 — 정확도 · 조정 · 처음 보는 앱 | 프론트 148 · 백엔드 108 | `0dc68ad` |
 | 21 | [계획 2] 브랜치 전체 리뷰 반영 | 프론트 151 · 백엔드 111 | `f1f722c` |
+| 22 | [계획 3] 운영 설정 · Docker 이미지 · Render 설정 파일 | 백엔드 114 | (다음 작업 때 기입) |
 
 **기술 스택:** Java 17 · Spring Boot 4.2 · Spring Data JPA · Flyway · PostgreSQL 16 (Docker) · H2(테스트) · Next.js 16 · TypeScript · Tailwind · Vitest · Testing Library
 
@@ -1044,9 +1045,65 @@ function afterThisTap(cb: () => void) { setTimeout(cb, 0); }
 
 ---
 
+## 22. [계획 3] 운영 설정 · Docker 이미지 · Render 설정 파일
+
+### 무엇을 했나
+무료 배포(Vercel 프론트 · Render 백엔드 · Neon DB)를 위해 백엔드를 컨테이너로 올릴 준비를 했다.
+
+- **운영 프로필(`prod`)**: DB 주소·계정·비밀번호를 환경변수에서만 받는다. 기본값이 없어서, 값을 빠뜨리면 localhost에 조용히 붙지 않고 시작 자체를 멈춘다. 관리자 토큰이 개발용 값(`dev-admin`)이면 시작하지 않는 규칙(계획 1)도 운영에서 그대로 작동하는 것을 컨테이너로 확인했다.
+- **연결 풀**: 최대 3개, 쉬는 연결 0개. Neon 무료 DB의 연결 한도를 지키고, 아무도 연습하지 않을 때는 Neon이 쉴 수 있게 한다. Neon이 쉬다가 깨는 시간을 감안해 연결 대기는 20초로 잡았다.
+- **포트**: `server.port: ${PORT:8080}`. Render가 정해 주는 포트를 따른다.
+- **Docker 이미지**: 빌드 단계(JDK)에서 jar만 만들고, 실행 단계는 JRE만 담는다. 루트가 아닌 사용자로 실행한다. 무료 인스턴스 512MB에 맞춰 힙 비율·직렬 GC·작은 스레드 스택·C1 컴파일러만 쓰도록 JVM 옵션을 넣었다.
+- **`render.yaml`(Blueprint)**: Render 설정을 대시보드에서 손으로 하지 않고 저장소에 코드로 남겼다. 비밀값은 `sync: false`로 칸만 만들고 값은 적지 않는다. 관리자 토큰은 Render가 무작위로 만든다.
+
+컨테이너 확인 결과 (메모리 512MB 제한):
+
+| 확인 | 결과 |
+|---|---|
+| 환경변수 없이 시작 | 시작 거부 (`'url' must start with "jdbc"`) |
+| 관리자 토큰 `dev-admin` | 시작 거부 (`public dev/test value`) |
+| 정상 시작 | 7.9초, `/api/health` 응답 |
+| 메모리 | 약 202MiB / 512MiB |
+| 이미지 안 파일 | `/app/app.jar`만, `.env*` 없음, 실행 사용자 `app` |
+| 시작 로그 | 비밀번호·키 문자열 0건 |
+| CORS | 허용한 주소만 `Access-Control-Allow-Origin`, 다른 주소는 헤더 없음 |
+
+### 핵심 코드
+```yaml
+# application-prod.yml — 기본값이 없어서 빠뜨리면 시작하지 않는다
+spring:
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: 3
+      minimum-idle: 0
+```
+```dockerfile
+FROM eclipse-temurin:17-jre
+RUN useradd --system --uid 10001 app
+USER app
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k -XX:TieredStopAtLevel=1"
+```
+
+### 면접 포인트
+- **"설정 실수를 어떻게 막았나?"** → 운영 설정에 기본값을 두지 않았다. DB 주소를 빠뜨리면 개발용 localhost로 붙는 대신 시작을 멈춘다. 관리자 토큰이 공개된 개발용 값이면 역시 시작하지 않는다. "조용히 잘못 동작"하는 대신 "시끄럽게 실패"하게 했다.
+- **"512MB에서 Spring Boot가 도나?"** → JVM이 컨테이너 메모리 제한을 인식하게 하고(힙 비율 75%), 작은 서버에 맞는 직렬 GC와 빠른 시작을 위한 C1 컴파일러만 쓰게 했다. `--memory=512m`으로 직접 띄워 약 200MiB에서 도는 것을 확인했다.
+- **"비밀값은 어디에 두나?"** → 저장소·이미지·로그 어디에도 없다. `.dockerignore`로 `.env*`를 빼고, 이미지 안을 직접 뒤져 확인했다. Render 설정 파일에는 칸만 있고 값은 대시보드에서 본인만 넣는다.
+- **"왜 Render 무료 DB가 아니라 Neon인가?"** → Render 무료 Postgres는 만든 지 30일이 지나면 만료된다. 면접 기간 내내 데모가 살아 있어야 해서 만료 없는 Neon을 골랐다.
+
+### 내린 결정
+- 계획에 있던 "운영에서 `dev-admin` 거부" 테스트는 기존 `AdminTokenSettingsTest`가 이미 같은 경우를 검사하고 있어서 새로 만들지 않았다. 대신 컨테이너로 실제 거부를 확인했다.
+- 환경변수 없이 띄우면 "DATABASE_URL이 없다"가 아니라 "`url`이 jdbc로 시작해야 한다"는 메시지로 멈춘다. 시작을 막는다는 목표는 지켜지고, 메시지도 URL 문제를 가리키므로 별도 검사 코드는 넣지 않았다. 배포 안내 문서에 이 메시지의 뜻을 적는다.
+- 첫 Docker 빌드는 기본 이미지와 Gradle 의존성을 처음 받느라 10분 넘게 걸렸다. 이후 빌드는 캐시로 몇 초면 끝난다.
+
+---
+
 ## 다음 작업 (예정)
 
 | 작업 | 내용 |
 |---|---|
-| 계획 2 | AI 자동 연결표: 순서가 다른 가상 은행 앱 2개, AI가 연결표 초안 생성 → 사람이 승인. 리뷰 M2 · M6 |
-| 계획 3 | 두 번째 시나리오(입금 확인), AI 자연어 도움, 배포, README. 리뷰 M3 · M7, 개발·실제 데이터 분리 |
+| 계획 3 (진행 중) | 무료 배포(Vercel · Render · Neon), 잠든 서버 깨우기 화면, README |
+| 계획 2 Task 11 | 결제 후 Claude로 다시 측정해 무료 모델과 비교 (사용자가 마지막에 요청) |
+| 이후 | 두 번째 시나리오(입금 확인), AI 자연어 도움. 리뷰 M3 · M7, 개발·실제 데이터 분리 |
