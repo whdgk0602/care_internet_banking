@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { BackendGate } from "@/components/BackendGate";
 import { isDemoAppId, type DemoAppId } from "@/demo/demoApps";
 import { DemoHost } from "@/demo/DemoHost";
 
@@ -24,7 +25,11 @@ export const instant = false;
 /** Reads the query inside Suspense so the rest of the page can be prerendered. */
 async function DemoFromQuery({ appId, searchParams }: { appId: DemoAppId; searchParams: Props["searchParams"] }) {
   const { capture } = await searchParams;
-  return <DemoHost appId={appId} capture={(Array.isArray(capture) ? capture[0] : capture) === "1"} />;
+  return (
+    <BackendGate>
+      <DemoHost appId={appId} capture={(Array.isArray(capture) ? capture[0] : capture) === "1"} />
+    </BackendGate>
+  );
 }
 
 export default async function DemoAppPage({ params, searchParams }: Props) {

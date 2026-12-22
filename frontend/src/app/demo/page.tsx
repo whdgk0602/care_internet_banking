@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BackendGate } from "@/components/BackendGate";
 import { DemoGallery } from "@/demo/DemoGallery";
 
 export const metadata: Metadata = {
@@ -7,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function DemoPage() {
-  return <DemoGallery />;
+  return (
+    <BackendGate>
+      <DemoGallery />
+    </BackendGate>
+  );
 }

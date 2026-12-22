@@ -1,0 +1,16 @@
+# Deployed app (Render). Every connection setting comes from the environment with no default:
+# a missing one stops startup instead of falling back to localhost.
+spring:
+  datasource:
+    # JDBC form, e.g. jdbc:postgresql://<host>/<db>?sslmode=require (Neon needs SSL).
+    # Use Neon's direct host, not the "-pooler" one: Flyway's session lock breaks behind PgBouncer.
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      # Neon free and a 512MB instance: a few connections are plenty.
+      maximum-pool-size: 3
+      # No idle connections, so Neon can suspend when nobody is practising.
+      minimum-idle: 0
+      # A suspended Neon compute takes a few seconds to wake.
+      connection-timeout: 20000

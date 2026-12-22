@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BackendGate } from "@/components/BackendGate";
 import { MappingReview } from "@/admin/MappingReview";
 
 export const metadata: Metadata = {
@@ -9,7 +10,9 @@ export const metadata: Metadata = {
 export default function MappingsPage() {
   return (
     <main className="min-h-dvh w-full bg-stone-50">
-      <MappingReview />
+      <BackendGate>
+        <MappingReview />
+      </BackendGate>
     </main>
   );
 }
