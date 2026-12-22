@@ -32,10 +32,26 @@ export function BackendGate({ children }: { children: ReactNode }) {
 
   if (phase === "ready") return <>{children}</>;
 
-  if (phase === "failed") {
-    return (
-      <div className={box}>
-        <p className={title}>잠시 후 다시 열어주세요</p>
+  const failed = phase === "failed";
+  // One status region for every waiting phase, so a screen reader hears the notice and the failure.
+  return (
+    <div className={box}>
+      {!failed && <p className={title}>화면을 준비하고 있어요…</p>}
+      <div role="status" className="flex flex-col gap-2">
+        {phase === "waking" && (
+          <>
+            <p className={`${body} font-bold`}>서버를 깨우는 중이에요</p>
+            <p className={body}>처음 여실 때는 1분쯤 걸릴 수 있어요. 창을 닫지 말고 기다려 주세요.</p>
+          </>
+        )}
+        {failed && (
+          <>
+            <p className={title}>잠시 후 다시 열어주세요</p>
+            <p className={body}>서버가 아직 깨어나는 중이에요. 다시 시도를 눌러 주세요.</p>
+          </>
+        )}
+      </div>
+      {failed && (
         <button
           type="button"
           className={primaryButton}
@@ -46,21 +62,7 @@ export function BackendGate({ children }: { children: ReactNode }) {
         >
           다시 시도
         </button>
-      </div>
-    );
-  }
-
-  return (
-    <div className={box}>
-      <p className={title}>화면을 준비하고 있어요…</p>
-      <div role="status" className="flex flex-col gap-2">
-        {phase === "waking" && (
-          <>
-            <p className={`${body} font-bold`}>서버를 깨우는 중이에요</p>
-            <p className={body}>처음 여실 때는 1분쯤 걸릴 수 있어요. 창을 닫지 말고 기다려 주세요.</p>
-          </>
-        )}
-      </div>
+      )}
     </div>
   );
 }

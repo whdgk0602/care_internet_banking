@@ -3,6 +3,7 @@
 spring:
   datasource:
     # JDBC form, e.g. jdbc:postgresql://<host>/<db>?sslmode=require (Neon needs SSL).
+    # Use Neon's direct host, not the "-pooler" one: Flyway's session lock breaks behind PgBouncer.
     url: ${DATABASE_URL}
     username: ${DATABASE_USERNAME}
     password: ${DATABASE_PASSWORD}

@@ -48,6 +48,14 @@ describe("BackendGate", () => {
     ).toBeInTheDocument();
   });
 
+  it("announces the failure with a reason in the same status region", async () => {
+    render(<BackendGate><p>연습 화면</p></BackendGate>);
+    await advance(WAKE_DEADLINE_MS + 5_000);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("잠시 후 다시 열어주세요");
+    expect(status).toHaveTextContent("서버가 아직 깨어나는 중이에요. 다시 시도를 눌러 주세요.");
+  });
+
   it("offers a retry after the deadline, and retry waits again", async () => {
     render(<BackendGate><p>연습 화면</p></BackendGate>);
     await advance(WAKE_DEADLINE_MS + 5_000);

@@ -66,6 +66,19 @@ describe("waitForBackend", () => {
     for (const call of fn.mock.calls) expect(call[0]).toBe(`${API_BASE_URL}/api/health`);
   });
 
+  it("keeps waiting well past 90 seconds, since a free-plan cold start can take minutes", async () => {
+    const fn = mockFetch(async () => {
+      if (Date.now() - started >= 150_000) return new Response('{"status":"ok"}', { status: 200 });
+      throw new TypeError("still booting");
+    });
+    const started = Date.now();
+    let result: boolean | undefined;
+    void waitForBackend().then((r) => (result = r));
+    await vi.advanceTimersByTimeAsync(160_000);
+    expect(result).toBe(true);
+    expect(fn.mock.calls.length).toBeGreaterThan(1);
+  });
+
   it("gives up at the deadline", async () => {
     mockFetch(async () => {
       throw new TypeError("down");

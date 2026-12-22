@@ -217,7 +217,7 @@ git push origin feat/plan3-deploy
 - Produces: 공개 주소 두 개 (Vercel 프론트, Render 백엔드)
 
 - [ ] **Step 1: `docs/deploy.md` 작성** — 순서대로, 각 단계에서 사용자가 누를 곳과 넣을 값의 *이름*만 적는다 (값은 적지 않음):
-  1. Neon: 가입 → 프로젝트 생성(지역 AWS Singapore, Postgres 16) → 연결 정보에서 호스트·DB 이름·사용자·비밀번호 확인 → JDBC 형식 `jdbc:postgresql://<호스트>/<DB>?sslmode=require`로 `DATABASE_URL` 만들기.
+  1. Neon: 가입 → 프로젝트 생성(지역 AWS Singapore, Postgres 16) → 연결 정보에서 호스트·DB 이름·사용자·비밀번호 확인 → JDBC 형식 `jdbc:postgresql://<호스트>/<DB>?sslmode=require`로 `DATABASE_URL` 만들기. 호스트는 **직접 연결 주소**(`-pooler`가 없는 것)를 쓴다 — Flyway 세션 잠금이 PgBouncer 뒤에서 깨질 수 있음(리뷰 M5). 앱이 `'url' must start with "jdbc"`로 멈추면 `DATABASE_URL`이 비었거나 `postgres://` 형식이라는 뜻.
   2. Render: 가입(GitHub 연결) → New → Blueprint → 이 저장소 선택 → `sync: false` 항목 입력(`DATABASE_*`, `OPENROUTER_API_KEY`. `CORS_ORIGINS`는 Vercel 주소가 아직 없으니 임시로 `https://localhost`) → 배포 → 백엔드 주소 확인. `ADMIN_TOKEN`은 Render가 만든 값을 대시보드에서 본인만 확인.
   3. Vercel: 가입(GitHub 연결) → 저장소 Import → Root Directory `frontend` → 환경변수 `NEXT_PUBLIC_API_BASE_URL` = Render 주소 → 배포 → 프론트 주소 확인. (`NEXT_PUBLIC_*`는 빌드 때 박히므로 바꾸면 다시 배포)
   4. Render의 `CORS_ORIGINS`를 Vercel 프로덕션 주소로 바꾸고 저장(자동 재시작).
@@ -232,10 +232,10 @@ curl -s -D - -o /dev/null https://<render>/api/health -H "Origin: https://evil.e
   | grep -ci "access-control-allow-origin"                            # 0
 ```
   - 브라우저로 Vercel 주소의 `/practice?name=손주`를 열어 가이드 9단계를 끝까지 진행, `/demo`에서 연습은행 "수동" 표시 확인.
-  - 15분 넘게 둔 뒤 다시 열어 깨우는 안내 → 연습 시작까지 걸린 시간을 잰다.
+  - 15분 넘게 둔 뒤 다시 열어 깨우는 안내 → 연습 시작까지 걸린 시간을 잰다. 이 시간으로 `WAKE_DEADLINE_MS`(지금 180초)를 다시 정하고, 기다리는 중 서버가 깨어나 자동으로 연습이 시작되는지도 본다. AI 생성 중 메모리(Render Metrics)도 본다(리뷰 M1).
 - [ ] **Step 4: 멈춤 — 운영 AI 생성 (사용자 승인 후).** 사용자가 `/admin/mappings`에 관리자 토큰을 넣고 도토리뱅크 화면 수집 → AI 생성 → 승인. Claude는 걸린 시간과 결과(201/422/503 문구)를 기록. Render를 거친 긴 요청이 끊기면 그 증상을 dev-log에 남기고, 계획 2의 미룬 항목 M5(생성을 한 요청으로 처리)를 다음 작업 후보로 올린다.
 - [ ] **Step 5: README 갱신** — 한 줄 소개, 배포 주소(연습장 `/practice`, 시연 `/demo`), "처음 열 때 1분쯤 걸릴 수 있음(무료 서버가 잠듦)" 안내, 기술 구성 한 줄, `docs/` 주요 문서 링크(스펙, dev-log, AI 결과, 배포 안내).
-- [ ] **Step 6: dev-log 섹션 24 작성 후 main에 커밋·푸시** (문서만 바뀌는 커밋이라 기능 브랜치 없이 main에 직접 — 사용자 확인 후)
+- [ ] **Step 6: dev-log 섹션 25 작성 후 main에 커밋·푸시** (문서만 바뀌는 커밋이라 기능 브랜치 없이 main에 직접 — 사용자 확인 후)
 
 ```bash
 git add docs/deploy.md README.md docs/portfolio/dev-log.md

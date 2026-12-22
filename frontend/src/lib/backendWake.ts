@@ -2,7 +2,7 @@ import { API_BASE_URL } from "./api";
 
 /**
  * The deployed backend (Render free plan) sleeps after 15 idle minutes and takes about a
- * minute to wake. Pages ping /api/health until it answers before they load anything, so a
+ * minute or more to wake. Pages ping /api/health until it answers before they load anything, so a
  * senior sees "waking" instead of the 8-second load timeout's error screen.
  */
 
@@ -10,8 +10,11 @@ import { API_BASE_URL } from "./api";
 export const HEALTH_TIMEOUT_MS = 5000;
 /** Pause between pings while the backend is waking. */
 export const WAKE_RETRY_MS = 3000;
-/** Stop waiting after this long and offer a retry. */
-export const WAKE_DEADLINE_MS = 90_000;
+/**
+ * Stop waiting after this long and offer a retry. A free-plan instance has a small CPU share,
+ * so a cold Spring Boot start can take a couple of minutes (review I1).
+ */
+export const WAKE_DEADLINE_MS = 180_000;
 /** Show the "waking" notice once a wait has lasted this long. */
 export const WAKING_NOTICE_AFTER_MS = 3000;
 
