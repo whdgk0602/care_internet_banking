@@ -37,7 +37,7 @@
 | 21 | [계획 2] 브랜치 전체 리뷰 반영 | 프론트 151 · 백엔드 111 | `f1f722c` |
 | 22 | [계획 3] 운영 설정 · Docker 이미지 · Render 설정 파일 | 백엔드 114 | `6263b08` |
 | 23 | [계획 3] 잠든 서버 깨우기 화면 | 프론트 163 | `15f4ea6` |
-| 24 | [계획 3] 브랜치 전체 리뷰 반영 | 프론트 165 · 백엔드 114 | (다음 작업 때 기입) |
+| 24 | [계획 3] 브랜치 전체 리뷰 반영 | 프론트 165 · 백엔드 114 | `d2578e7` |
 
 **기술 스택:** Java 17 · Spring Boot 4.2 · Spring Data JPA · Flyway · PostgreSQL 16 (Docker) · H2(테스트) · Next.js 16 · TypeScript · Tailwind · Vitest · Testing Library
 
