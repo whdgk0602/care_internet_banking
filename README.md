@@ -9,6 +9,18 @@
 
 > 무료 서버라 한동안 아무도 쓰지 않으면 잠듭니다. 처음 열 때 "서버를 깨우는 중이에요" 안내가 뜨고 1분 남짓 걸릴 수 있어요.
 
+## 화면
+
+**연습장**
+
+| 보내기 누르기 | 받는 사람 넣기 | 보내기 전 확인 |
+|---|---|---|
+| <img src="docs/screenshots/01-home.png" width="260" alt="보내기 버튼을 강조해 안내하는 화면"> | <img src="docs/screenshots/02-recipient.png" width="260" alt="은행과 계좌번호를 넣는 단계를 안내하는 화면"> | <img src="docs/screenshots/03-confirm.png" width="260" alt="받는 사람과 금액을 확인하도록 안내하는 화면"> |
+
+**세 은행 앱 나란히 보기**
+
+![생김새가 다른 가상 은행 앱 세 개를 나란히 보여주는 시연 화면](docs/screenshots/04-demo.png)
+
 ## 무엇을 만들었나
 
 | | 내용 |
