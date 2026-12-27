@@ -2,12 +2,12 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
-import { fetchMetrics, type ScenarioMetrics } from "@/lib/adminApi";
+import { fetchMetrics, fetchNavMetrics, type NavMetrics, type ScenarioMetrics } from "@/lib/adminApi";
 import { MetricsView } from "./MetricsView";
 
 vi.mock("@/lib/adminApi", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/adminApi")>();
-  return { ...real, fetchMetrics: vi.fn() };
+  return { ...real, fetchMetrics: vi.fn(), fetchNavMetrics: vi.fn() };
 });
 
 const metrics: ScenarioMetrics = {
@@ -30,9 +30,17 @@ async function enterToken(token = "dev-admin") {
   await user.click(screen.getByRole("button", { name: "보기" }));
 }
 
+const nav: NavMetrics[] = [
+  { destination: "transfer", started: 10, arrived: 9, avgOffPath: 0.5, recoveredRate: 0.8, medianSeconds: 21, medianTaps: 3, byMethod: { button: 6, keyword: 3, ai: 1 } },
+  { destination: "balance", started: 0, arrived: 0, avgOffPath: 0, recoveredRate: null, medianSeconds: null, medianTaps: null, byMethod: { button: 0, keyword: 0, ai: 0 } },
+  { destination: "history", started: 4, arrived: 2, avgOffPath: 1.25, recoveredRate: 0.25, medianSeconds: 47.5, medianTaps: 5.5, byMethod: { button: 4, keyword: 0, ai: 0 } },
+  { destination: "bills", started: 1, arrived: 1, avgOffPath: 0, recoveredRate: null, medianSeconds: 30, medianTaps: 2, byMethod: { button: 1, keyword: 0, ai: 0 } },
+];
+
 beforeEach(() => {
   sessionStorage.clear();
   vi.mocked(fetchMetrics).mockResolvedValue(metrics);
+  vi.mocked(fetchNavMetrics).mockResolvedValue(nav);
 });
 
 afterEach(() => {
@@ -103,5 +111,23 @@ describe("MetricsView", () => {
 
     expect(await screen.findByRole("group", { name: "시도" })).toBeInTheDocument();
     expect(fetchMetrics).toHaveBeenLastCalledWith("send-allowance", "practice-bank", "dev-admin");
+  });
+
+  it("MetricsView shows the navigation table", async () => {
+    render(<MetricsView />);
+    await enterToken();
+
+    expect(fetchNavMetrics).toHaveBeenCalledWith("neulbom-bank", "dev-admin");
+    const table = await screen.findByRole("table", { name: "메뉴 찾기" });
+    const row = within(table).getByRole("row", { name: /거래내역 보기/ });
+    expect(within(row).getByText("4")).toBeInTheDocument();
+    expect(within(row).getByText("50%")).toBeInTheDocument();
+    expect(within(row).getByText("25%")).toBeInTheDocument();
+    expect(within(row).getByText("1.3")).toBeInTheDocument();
+    expect(within(row).getByText("48초")).toBeInTheDocument();
+    expect(within(row).getByText("5.5")).toBeInTheDocument();
+    expect(within(row).getByText("버튼 4 · 말 0 · AI 0")).toBeInTheDocument();
+    const empty = within(table).getByRole("row", { name: /잔액 보기/ });
+    expect(within(empty).getAllByText("-").length).toBeGreaterThanOrEqual(3);
   });
 });

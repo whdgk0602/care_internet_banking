@@ -3,14 +3,59 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { NeulbomBank } from "@/demo/neulbom/NeulbomBank";
+import { createEventQueue } from "@/guide/eventQueue";
 import { fetchNavMapping } from "@/lib/api";
+import { getSessionId } from "@/lib/session";
 import { ArrivedCard } from "./ArrivedCard";
 import { DESTINATIONS } from "./destinations";
-import type { NavEmit } from "./navigatorMachine";
+import type { PickMethod } from "./DestinationPicker";
+import type { NavEmitType } from "./navigatorMachine";
 import { NavigatorProvider } from "./NavigatorProvider";
 import type { NavRoute } from "./types";
 
 export const FIND_APP_ID = "neulbom-bank";
+export const FIND_SCENARIO_ID = "find-menu";
+
+const PICK_METHODS: PickMethod[] = ["button", "keyword", "ai"];
+const DIGIT_RUN = /\d[\d,.\-]*\d[\d,.\-]*\d/g;
+
+/** The server's rules for detail: a known pick method, a short screen title without digit runs, a tap count. */
+function detailFor(type: NavEmitType, detail: string | undefined, method: PickMethod): string | undefined {
+  if (type === "nav_started") return method;
+  if (type === "nav_off_path") return (detail ?? "").replace(DIGIT_RUN, "#").slice(0, 40) || "?";
+  if (type === "nav_arrived") return String(Math.min(999, Number(detail) || 0));
+  return undefined;
+}
+
+/** One way-finding attempt's measurement: sent in batches, an unfinished attempt recorded as abandoned. */
+function startRun(intentKey: string, method: PickMethod) {
+  let started = false;
+  let finished = false;
+  const queue = createEventQueue({
+    sessionId: getSessionId(),
+    runId: crypto.randomUUID(),
+    scenarioId: FIND_SCENARIO_ID,
+    appId: FIND_APP_ID,
+    getMode: () => "guide",
+  });
+  return {
+    emit(type: NavEmitType, detail?: string) {
+      if (type === "nav_started") started = true;
+      queue.push(type, { intentKey, detail: detailFor(type, detail, method) });
+      if (type === "nav_arrived") {
+        finished = true;
+        void queue.flush();
+      }
+    },
+    leave() {
+      if (started && !finished) {
+        finished = true;
+        queue.push("nav_abandoned", { intentKey });
+      }
+      queue.flushOnExit();
+    },
+  };
+}
 export const NAV_NOT_READY_TEXT = "아직 길 안내가 준비되지 않았어요";
 
 type Load = { kind: "loading" } | { kind: "ready"; route: NavRoute } | { kind: "notReady" };
@@ -19,10 +64,21 @@ type Load = { kind: "loading" } | { kind: "ready"; route: NavRoute } | { kind: "
  * Menu finding, step 2: the busy practice app with the navigator leading to one destination along
  * the approved route. Without an approved route the app still opens, under a notice.
  */
-export function FindRoute({ destination, emit }: { destination: string; emit?: NavEmit }) {
+export function FindRoute({ destination, method }: { destination: string; method?: string }) {
   const target = DESTINATIONS.find((d) => d.key === destination);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [arrived, setArrived] = useState(false);
+  const [run] = useState(() => startRun(destination, PICK_METHODS.find((m) => m === method) ?? "button"));
+
+  // Leaving before arrival (closing the tab or going elsewhere) records the attempt as abandoned.
+  useEffect(() => {
+    const leave = () => run.leave();
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, [run]);
 
   useEffect(() => {
     if (!target) return;
@@ -88,7 +144,7 @@ export function FindRoute({ destination, emit }: { destination: string; emit?: N
   return (
     <>
       {header}
-      <NavigatorProvider key={target.key} route={load.route} emit={emit} onArrive={() => setArrived(true)}>
+      <NavigatorProvider key={target.key} route={load.route} emit={run.emit} onArrive={() => setArrived(true)}>
         <NeulbomBank />
       </NavigatorProvider>
       {arrived && <ArrivedCard route={load.route} />}

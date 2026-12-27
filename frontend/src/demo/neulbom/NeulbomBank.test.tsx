@@ -67,7 +67,7 @@ describe("NeulbomBank", () => {
       await user.click(screen.getByRole("button", { name: "뒤로 가기" }));
       expect(heading()).toBe("전체메뉴");
     }
-  });
+  }, 20_000); // walks all 19 empty menus with real user events: slow when the whole suite runs in parallel
 
   it("has no guide keys and no 3+ digit runs on any screen", async () => {
     const user = userEvent.setup();

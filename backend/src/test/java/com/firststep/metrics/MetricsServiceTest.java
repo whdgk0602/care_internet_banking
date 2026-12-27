@@ -158,4 +158,69 @@ class MetricsServiceTest {
     private static StepMetric stepOf(ScenarioMetrics m, String key) {
         return m.steps().stream().filter(s -> s.intentKey().equals(key)).findFirst().orElseThrow();
     }
+
+    private static final Instant T0 = Instant.parse("2026-12-27T10:00:00Z");
+
+    private void nav(UUID run, String type, String destination, String detail, int second) {
+        events.save(new GuideEvent(session, run, "find-menu", "neulbom-bank", "guide", type, destination, null, detail,
+                T0.plusSeconds(second), Instant.now()));
+    }
+
+    private void navRun(String destination, String method, Integer arrivedAt, String taps, String... middle) {
+        UUID run = UUID.randomUUID();
+        nav(run, "nav_started", destination, method, 0);
+        for (String type : middle) {
+            nav(run, type, destination, type.equals("nav_off_path") ? "상품" : null, 1);
+        }
+        if (arrivedAt != null) {
+            nav(run, "nav_arrived", destination, taps, arrivedAt);
+        }
+    }
+
+    private NavMetrics of(List<NavMetrics> all, String destination) {
+        return all.stream().filter(m -> m.destination().equals(destination)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void computesArrivalRateAndMedians() {
+        navRun("history", "button", 20, "3");
+        navRun("history", "keyword", 40, "5");
+        navRun("history", "button", 30, "4");
+        navRun("history", "ai", null, null);
+
+        List<NavMetrics> all = metrics.navigation("neulbom-bank");
+
+        assertThat(all).extracting(NavMetrics::destination).containsExactly("transfer", "balance", "history", "bills");
+        NavMetrics history = of(all, "history");
+        assertThat(history.started()).isEqualTo(4);
+        assertThat(history.arrived()).isEqualTo(3);
+        assertThat(history.medianSeconds()).isEqualTo(30.0);
+        assertThat(history.medianTaps()).isEqualTo(4.0);
+        assertThat(history.byMethod()).isEqualTo(Map.of("button", 2L, "keyword", 1L, "ai", 1L));
+        NavMetrics balance = of(all, "balance");
+        assertThat(balance.started()).isZero();
+        assertThat(balance.medianSeconds()).isNull();
+        assertThat(balance.recoveredRate()).isNull();
+    }
+
+    @Test
+    void countsRecoveredOverOffPath() {
+        navRun("transfer", "button", 50, "6", "nav_off_path", "nav_recovered", "nav_off_path", "nav_recovered");
+        navRun("transfer", "button", null, null, "nav_off_path", "nav_abandoned");
+        navRun("transfer", "keyword", 10, "1");
+
+        NavMetrics transfer = of(metrics.navigation("neulbom-bank"), "transfer");
+
+        assertThat(transfer.avgOffPath()).isEqualTo(1.0);
+        assertThat(transfer.recoveredRate()).isEqualTo(0.5);
+        assertThat(transfer.medianSeconds()).isEqualTo(30.0);
+        assertThat(transfer.medianTaps()).isEqualTo(3.5);
+    }
+
+    @Test
+    void ignoresOtherAppsAndScenarios() {
+        UUID other = UUID.randomUUID();
+        events.save(new GuideEvent(session, other, "find-menu", "other-bank", "guide", "nav_started", "bills", null, "button", T0, Instant.now()));
+        assertThat(of(metrics.navigation("neulbom-bank"), "bills").started()).isZero();
+    }
 }

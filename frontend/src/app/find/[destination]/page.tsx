@@ -7,11 +7,17 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-export default async function FindDestinationPage({ params }: { params: Promise<{ destination: string }> }) {
-  const { destination } = await params;
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export default async function FindDestinationPage(props: {
+  params: Promise<{ destination: string }>;
+  searchParams: SearchParams;
+}) {
+  const { destination } = await props.params;
+  const by = (await props.searchParams).by;
   return (
     <BackendGate>
-      <FindRoute destination={destination} />
+      <FindRoute destination={destination} method={Array.isArray(by) ? by[0] : by} />
     </BackendGate>
   );
 }

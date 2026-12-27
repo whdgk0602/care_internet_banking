@@ -101,4 +101,39 @@ class EventControllerTest {
         postEvents("[" + event("run_started", "") + "," + event("step_started", ",\"answer\":\"yes\"") + "]", 400);
         assertThat(repository.count()).isZero();
     }
+
+    private String navEvent(String type, String detail) {
+        String extra = ",\"intentKey\":\"history\"" + (detail == null ? "" : ",\"detail\":\"" + detail + "\"");
+        return """
+                {"sessionId":"%s","runId":"%s","scenarioId":"find-menu","appId":"neulbom-bank",
+                 "mode":"guide","type":"%s","clientTs":"2026-12-27T10:00:00Z"%s}""".formatted(session, run, type, extra);
+    }
+
+    @Test
+    void acceptsNavEventsWithDetail() throws Exception {
+        postEvents("[" + String.join(",", navEvent("nav_started", "keyword"), navEvent("nav_popup_closed", null),
+                navEvent("nav_off_path", "상품"), navEvent("nav_recovered", null), navEvent("nav_arrived", "4"),
+                navEvent("nav_abandoned", null)) + "]", 202);
+        assertThat(repository.findAll()).extracting(GuideEvent::getDetail)
+                .containsExactlyInAnyOrder("keyword", null, "상품", null, "4", null);
+    }
+
+    @Test
+    void rejectsDetailOnOtherTypes() throws Exception {
+        postEvents("[" + event("run_started", ",\"detail\":\"x\"") + "]", 400);
+        postEvents("[" + navEvent("nav_recovered", "x") + "]", 400);
+        postEvents("[" + navEvent("nav_started", null) + "]", 400);
+        postEvents("[" + navEvent("nav_started", "voice") + "]", 400);
+        postEvents("[" + navEvent("nav_arrived", "many") + "]", 400);
+        postEvents("[" + navEvent("nav_arrived", "1000") + "]", 400);
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    void rejectsDigitRunsInOffPathDetail() throws Exception {
+        postEvents("[" + navEvent("nav_off_path", "계좌 1234") + "]", 400);
+        postEvents("[" + navEvent("nav_off_path", "가".repeat(41)) + "]", 400);
+        postEvents("[" + navEvent("nav_off_path", null) + "]", 400);
+        assertThat(repository.count()).isZero();
+    }
 }

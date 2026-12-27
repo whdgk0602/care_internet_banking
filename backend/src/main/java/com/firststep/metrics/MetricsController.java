@@ -1,5 +1,6 @@
 package com.firststep.metrics;
 
+import java.util.List;
 import java.util.Map;
 
 import com.firststep.common.AdminOnly;
@@ -25,6 +26,12 @@ public class MetricsController {
     @GetMapping("/api/metrics/scenarios/{scenarioId}")
     public ScenarioMetrics get(@PathVariable String scenarioId, @RequestParam String appId) {
         return service.compute(scenarioId, appId);
+    }
+
+    @AdminOnly
+    @GetMapping("/api/metrics/navigation")
+    public List<NavMetrics> navigation(@RequestParam String appId) {
+        return service.navigation(appId);
     }
 
     @ExceptionHandler(NotFoundException.class)

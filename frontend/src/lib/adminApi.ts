@@ -28,6 +28,30 @@ export async function fetchMetrics(scenarioId: string, appId: string, token: str
   return (await response.json()) as ScenarioMetrics;
 }
 
+/** Menu finding for one destination; rates and medians are null when nobody got that far. */
+export type NavMetrics = {
+  destination: string;
+  started: number;
+  arrived: number;
+  avgOffPath: number;
+  recoveredRate: number | null;
+  medianSeconds: number | null;
+  medianTaps: number | null;
+  byMethod: { button: number; keyword: number; ai: number };
+};
+
+export async function fetchNavMetrics(appId: string, token: string): Promise<NavMetrics[]> {
+  const path = `/api/metrics/navigation?appId=${encodeURIComponent(appId)}`;
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, { headers: { "X-Admin-Token": token } });
+  } catch (e) {
+    throw new ApiError(`Network error for ${path}: ${String(e)}`, null);
+  }
+  if (!response.ok) throw new ApiError(`Request failed for ${path}`, response.status);
+  return (await response.json()) as NavMetrics[];
+}
+
 /** Tapping elementRef on screen `from` led to screen `to` (indexes into the screens sent with it). */
 export type ScreenTransition = { from: number; elementRef: string; to: number };
 

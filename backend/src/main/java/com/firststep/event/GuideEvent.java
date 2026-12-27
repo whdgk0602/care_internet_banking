@@ -41,6 +41,9 @@ public class GuideEvent {
 
     private String answer;
 
+    /** Menu finding only: how the destination was picked, the off-route screen, or the tap count. */
+    private String detail;
+
     @Column(name = "client_ts", nullable = false)
     private Instant clientTs;
 
@@ -52,6 +55,11 @@ public class GuideEvent {
 
     public GuideEvent(UUID sessionId, UUID runId, String scenarioId, String appId, String mode, String type,
                       String intentKey, String answer, Instant clientTs, Instant receivedAt) {
+        this(sessionId, runId, scenarioId, appId, mode, type, intentKey, answer, null, clientTs, receivedAt);
+    }
+
+    public GuideEvent(UUID sessionId, UUID runId, String scenarioId, String appId, String mode, String type,
+                      String intentKey, String answer, String detail, Instant clientTs, Instant receivedAt) {
         this.sessionId = sessionId;
         this.runId = runId;
         this.scenarioId = scenarioId;
@@ -60,13 +68,14 @@ public class GuideEvent {
         this.type = type;
         this.intentKey = intentKey;
         this.answer = answer;
+        this.detail = detail;
         this.clientTs = clientTs;
         this.receivedAt = receivedAt;
     }
 
     public static GuideEvent from(EventRequest r, Instant receivedAt) {
         return new GuideEvent(r.sessionId, r.runId, r.scenarioId, r.appId, r.mode.wire(), r.type.wire(), r.intentKey,
-                r.answer == null ? null : r.answer.wire(), r.clientTs, receivedAt);
+                r.answer == null ? null : r.answer.wire(), r.detail, r.clientTs, receivedAt);
     }
 
     public Long getId() { return id; }
@@ -78,6 +87,7 @@ public class GuideEvent {
     public String getType() { return type; }
     public String getIntentKey() { return intentKey; }
     public String getAnswer() { return answer; }
+    public String getDetail() { return detail; }
     public Instant getClientTs() { return clientTs; }
     public Instant getReceivedAt() { return receivedAt; }
 }

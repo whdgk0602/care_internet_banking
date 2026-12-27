@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { fetchMetrics, type ScenarioMetrics, type StepMetric } from "@/lib/adminApi";
+import { fetchMetrics, fetchNavMetrics, type NavMetrics, type ScenarioMetrics, type StepMetric } from "@/lib/adminApi";
+import { DESTINATIONS } from "@/nav/destinations";
 import { AdminGate } from "./AdminGate";
 
 const SCENARIO_ID = "send-allowance";
 const APP_ID = "practice-bank";
+const FIND_APP_ID = "neulbom-bank";
 
 /** Share of people who started a step but did not finish it. null when nobody reached it. */
 export function dropOff(step: StepMetric): number | null {
@@ -30,9 +32,12 @@ function worstStep(steps: StepMetric[]): number {
 
 export function MetricsView() {
   const [metrics, setMetrics] = useState<ScenarioMetrics | null>(null);
+  const [nav, setNav] = useState<NavMetrics[] | null>(null);
 
   const check = async (token: string) => {
-    setMetrics(await fetchMetrics(SCENARIO_ID, APP_ID, token));
+    const [scenario, finding] = await Promise.all([fetchMetrics(SCENARIO_ID, APP_ID, token), fetchNavMetrics(FIND_APP_ID, token)]);
+    setMetrics(scenario);
+    setNav(finding);
   };
 
   return (
@@ -54,6 +59,7 @@ export function MetricsView() {
                 새로고침
               </button>
               <Report metrics={metrics} />
+              {nav && <NavReport rows={nav} />}
             </>
           )
         }
@@ -139,5 +145,56 @@ function Report({ metrics }: { metrics: ScenarioMetrics }) {
         </dl>
       </section>
     </>
+  );
+}
+
+const decimal = (n: number | null) => (n === null ? "-" : Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+/** Menu finding in 늘봄뱅크: per destination, how many arrived, how often people got lost and came back. */
+function NavReport({ rows }: { rows: NavMetrics[] }) {
+  const labelOf = (key: string) => DESTINATIONS.find((d) => d.key === key)?.label ?? key;
+  return (
+    <section aria-label="메뉴 찾기 지표" className="flex flex-col gap-2">
+      <h2 className="text-lg font-bold">메뉴 찾기 · 늘봄뱅크 (가상)</h2>
+      <p className="text-sm text-stone-600">
+        길 잃음 = 시작 1회당 길 밖 화면에 들어간 횟수. 되돌아옴 = 길을 잃은 회차 중 다시 길로 돌아온 비율. 시간·누름은 도착한 회차의 중앙값.
+      </p>
+      <div className="overflow-x-auto">
+        <table aria-label="메뉴 찾기" className="w-full border-collapse text-left">
+          <thead>
+            <tr className="border-b-2 border-stone-300 text-sm text-stone-600">
+              <th className="py-2 pr-3 font-bold">목적지</th>
+              <th className="py-2 pr-3 text-right font-bold">시작</th>
+              <th className="py-2 pr-3 text-right font-bold">도착</th>
+              <th className="py-2 pr-3 text-right font-bold">도착률</th>
+              <th className="py-2 pr-3 text-right font-bold">길 잃음</th>
+              <th className="py-2 pr-3 text-right font-bold">되돌아옴</th>
+              <th className="py-2 pr-3 text-right font-bold">걸린 시간</th>
+              <th className="py-2 pr-3 text-right font-bold">누른 횟수</th>
+              <th className="py-2 font-bold">고른 방법</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.destination} className="border-b border-stone-200">
+                <td className="py-2 pr-3 font-bold">{labelOf(r.destination)}</td>
+                <td className="py-2 pr-3 text-right tabular-nums">{r.started}</td>
+                <td className="py-2 pr-3 text-right tabular-nums">{r.arrived}</td>
+                <td className="py-2 pr-3 text-right tabular-nums">{percent(r.started === 0 ? null : r.arrived / r.started)}</td>
+                <td className="py-2 pr-3 text-right tabular-nums">{r.started === 0 ? "-" : decimal(r.avgOffPath)}</td>
+                <td className="py-2 pr-3 text-right tabular-nums">{percent(r.recoveredRate)}</td>
+                <td className="py-2 pr-3 text-right tabular-nums">
+                  {r.medianSeconds === null ? "-" : `${Math.round(r.medianSeconds)}초`}
+                </td>
+                <td className="py-2 pr-3 text-right tabular-nums">{decimal(r.medianTaps)}</td>
+                <td className="py-2 text-sm">
+                  버튼 {r.byMethod.button} · 말 {r.byMethod.keyword} · AI {r.byMethod.ai}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

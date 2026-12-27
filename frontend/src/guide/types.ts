@@ -45,7 +45,13 @@ export type GuideEventType =
   | "help_requested"
   | "scenario_completed"
   | "abandoned"
-  | "intent_answer";
+  | "intent_answer"
+  | "nav_started"
+  | "nav_off_path"
+  | "nav_recovered"
+  | "nav_popup_closed"
+  | "nav_arrived"
+  | "nav_abandoned";
 
 export type IntentAnswer = "yes" | "not_yet" | "unsure";
 
@@ -58,5 +64,7 @@ export interface GuideEvent {
   type: GuideEventType;
   intentKey?: string;
   answer?: IntentAnswer;
+  /** Menu finding only: how the destination was picked, the off-route screen, or the tap count. */
+  detail?: string;
   clientTs: string;
 }
