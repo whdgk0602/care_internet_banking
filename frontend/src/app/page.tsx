@@ -21,6 +21,12 @@ export default function Home() {
         연습 시작하기
       </Link>
       <Link
+        href="/find"
+        className="flex min-h-14 items-center justify-center rounded-2xl border-2 border-violet-800 bg-white px-4 text-2xl font-bold text-violet-800"
+      >
+        앱에서 메뉴 찾기 연습
+      </Link>
+      <Link
         href="/invite"
         className="flex min-h-14 items-center justify-center rounded-2xl border-2 border-stone-400 bg-white px-4 text-xl font-bold text-stone-800"
       >

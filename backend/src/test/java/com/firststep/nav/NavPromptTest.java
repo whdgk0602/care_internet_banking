@@ -62,4 +62,14 @@ class NavPromptTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> NavPrompt.parse("{\"picks\":[{\"destination\":\"x\"}]}"))
                 .isInstanceOf(com.firststep.ai.AiUnavailableException.class);
     }
+
+    @Test
+    void classifyPromptAllowsOnlyTheFourKeysOrNone() {
+        assertThat(prompt.classifySystem()).contains("none", "지어내지");
+        assertThat(prompt.classifyUser("잔액 #원")).contains("transfer", "bills", "잔액 #원");
+        assertThat(prompt.classifySchema().toString()).contains("transfer", "balance", "history", "bills", "none");
+        assertThat(NavPrompt.parseDestination("{\"destination\":\"history\"}")).isEqualTo("history");
+        assertThat(NavPrompt.parseDestination("{\"destination\":\"none\"}")).isNull();
+        assertThat(NavPrompt.mask("1234 그리고 12")).isEqualTo("# 그리고 12");
+    }
 }

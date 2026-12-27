@@ -52,6 +52,15 @@ public class NavPrompt {
             7. 지정된 JSON 형식으로만 답하고, 다른 글은 쓰지 않는다.
             """;
 
+    private static final String CLASSIFY_SYSTEM = """
+            너는 어르신이 은행 앱에서 하고 싶은 일을 말한 문장을 읽고, 목적지 목록 중 하나로 분류한다.
+
+            규칙:
+            1. 문장이 목적지 하나에 분명히 맞으면 그 key를 destination에 쓴다.
+            2. 맞는 목적지가 없거나, 둘 이상이거나, 애매하면 "none"을 쓴다. 절대 지어내지 않는다.
+            3. 지정된 JSON 형식으로만 답하고, 다른 글은 쓰지 않는다.
+            """;
+
     private final JsonMapper jsonMapper;
 
     public NavPrompt(JsonMapper jsonMapper) {
@@ -169,7 +178,54 @@ public class NavPrompt {
         return new AiDestinationAnswer(List.copyOf(result));
     }
 
-    private static String mask(String text) {
+    public String classifySystem() {
+        return CLASSIFY_SYSTEM;
+    }
+
+    /** The destinations and the person's sentence, which the caller has already masked. */
+    public String classifyUser(String maskedText) {
+        List<Map<String, Object>> destinations = new ArrayList<>();
+        for (Destination d : Destinations.ALL) {
+            destinations.add(Map.of("key", d.key(), "description", d.description()));
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("destinations", destinations);
+        body.put("sentence", maskedText);
+        return jsonMapper.writeValueAsString(body);
+    }
+
+    /** {"destination": one of the four keys or "none"}, strict. */
+    public Map<String, Object> classifySchema() {
+        List<String> keys = new ArrayList<>(Destinations.ALL.stream().map(Destination::key).toList());
+        keys.add("none");
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "object");
+        schema.put("properties", Map.of("destination", Map.of("type", "string", "enum", keys)));
+        schema.put("required", List.of("destination"));
+        schema.put("additionalProperties", false);
+        return schema;
+    }
+
+    /** One of the four keys, or null for "none" or anything else. Off-format text means the AI is unusable. */
+    public static String parseDestination(String text) {
+        if (text == null || text.isBlank()) {
+            throw new AiUnavailableException("AI answer was empty");
+        }
+        JsonNode root;
+        try {
+            root = JsonMapper.builder().build().readTree(AiAnswerParser.stripFence(text.strip()));
+        } catch (JacksonException e) {
+            throw new AiUnavailableException("AI answer was not JSON");
+        }
+        JsonNode destination = root == null ? null : root.get("destination");
+        if (destination == null || !destination.isString()) {
+            throw new AiUnavailableException("AI answer had no destination");
+        }
+        return Destinations.find(destination.asString()).map(Destination::key).orElse(null);
+    }
+
+    /** Three or more digits in a row, even with separators, become "#". */
+    public static String mask(String text) {
         return text == null ? "" : DIGIT_RUN.matcher(text).replaceAll("#");
     }
 }

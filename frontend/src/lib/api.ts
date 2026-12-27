@@ -49,6 +49,28 @@ export function fetchMapping(appId: string, scenarioId: string): Promise<AppMapp
   );
 }
 
+const DESTINATION_KEYS = ["transfer", "balance", "history", "bills"] as const;
+type DestinationKeyAnswer = (typeof DESTINATION_KEYS)[number];
+
+/**
+ * Asks the server's AI which destination a spoken sentence means (the last resort after the keyword
+ * list). Never throws: any failure or "don't know" is null, and the screen falls back to the buttons.
+ */
+export async function classifyDestination(text: string): Promise<DestinationKeyAnswer | null> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/destinations/classify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (!response.ok) return null;
+    const { destination } = (await response.json()) as { destination?: unknown };
+    return DESTINATION_KEYS.find((k) => k === destination) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Sends measurement events. Never throws: measurement must not break the practice. */
 export async function postEvents(events: GuideEvent[]): Promise<void> {
   if (events.length === 0) return;
