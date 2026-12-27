@@ -70,6 +70,7 @@ class NavMappingServiceTest {
         assertThat(result.routes().get(2).steps()).containsExactly(
                 new NavStep("홈", "@button:조회"), new NavStep("조회", "@button:입출금내역"));
         assertThat(result.routes().get(2).confidence()).isEqualTo(0.92);
+        assertThat(result.routes().get(2).reason()).isEqualTo("fake");
         assertThat(mappings.findById(result.id())).get().extracting(NavMapping::getStatus).isEqualTo(MappingStatus.DRAFT);
     }
 

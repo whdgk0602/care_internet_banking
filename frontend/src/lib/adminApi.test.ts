@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { approveMapping, fetchMetrics, fetchScreens, generateAiMapping, putScreens } from "./adminApi";
+import { approveMapping, approveNavMapping, fetchCapture, fetchMetrics, fetchNavDrafts, fetchScreens, generateAiMapping, generateNavMapping, putScreens } from "./adminApi";
 import { ApiError } from "./api";
 
 afterEach(() => {
@@ -131,5 +131,40 @@ describe("approveMapping", () => {
   it("throws ApiError on failure", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 401 })));
     await expect(approveMapping(3, "x")).rejects.toMatchObject({ name: "ApiError", status: 401 });
+  });
+});
+
+describe("route mapping admin API", () => {
+  it("reads captured screens with their links", async () => {
+    const fn = vi.fn(async () => Response.json({ screens: [{ seq: 0 }], transitions: [{ from: 0, elementRef: "@button:a", to: 1 }] }));
+    vi.stubGlobal("fetch", fn);
+    const capture = await fetchCapture("neulbom-bank", "dev-admin");
+    expect(capture.transitions).toHaveLength(1);
+    expect((fn.mock.calls[0] as unknown as [string])[0]).toBe("http://localhost:8080/api/apps/neulbom-bank/screens");
+  });
+
+  it("returns 201 and 422 nav results and throws on other statuses", async () => {
+    const result = { id: null, routes: [], missing: [{ destination: "bills", reason: "지도에 길이 없음" }], aiCalls: 1, cacheHits: 0 };
+    const fn = vi.fn(async () => Response.json(result, { status: 422 }));
+    vi.stubGlobal("fetch", fn);
+    expect(await generateNavMapping("neulbom-bank", "dev-admin")).toEqual(result);
+    const [url, init] = fn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/apps/neulbom-bank/nav-mappings");
+    expect(init.method).toBe("POST");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
+    await expect(generateNavMapping("neulbom-bank", "dev-admin")).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("lists drafts and approves one", async () => {
+    const fn = vi.fn(async () => Response.json([{ id: 7 }]));
+    vi.stubGlobal("fetch", fn);
+    expect(await fetchNavDrafts("neulbom-bank", "dev-admin")).toEqual([{ id: 7 }]);
+    expect((fn.mock.calls[0] as unknown as [string])[0]).toBe("http://localhost:8080/api/apps/neulbom-bank/nav-mappings?status=DRAFT");
+    const approve = vi.fn(async () => Response.json({ id: 7, status: "APPROVED" }));
+    vi.stubGlobal("fetch", approve);
+    await approveNavMapping(7, "dev-admin");
+    const [url, init] = approve.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/nav-mappings/7/approve");
+    expect(init.method).toBe("POST");
   });
 });

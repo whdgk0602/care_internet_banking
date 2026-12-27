@@ -14,7 +14,14 @@ import { MappingReview } from "./MappingReview";
 
 vi.mock("@/lib/adminApi", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/adminApi")>();
-  return { ...real, fetchScreens: vi.fn(), generateAiMapping: vi.fn(), approveMapping: vi.fn() };
+  return {
+    ...real,
+    fetchScreens: vi.fn(),
+    generateAiMapping: vi.fn(),
+    approveMapping: vi.fn(),
+    fetchCapture: vi.fn(async () => ({ screens: [], transitions: [] })),
+    fetchNavDrafts: vi.fn(async () => []),
+  };
 });
 vi.mock("@/lib/api", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/api")>();
@@ -180,5 +187,16 @@ describe("MappingReview", () => {
 
     expect(await screen.findByText("토큰을 확인해주세요")).toBeInTheDocument();
     expect(sessionStorage.getItem("firststep.adminToken")).toBeNull();
+  });
+
+  it("switches to the route mapping tab", async () => {
+    render(<MappingReview />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("관리 토큰"), "dev-admin");
+    await user.click(screen.getByRole("button", { name: "보기" }));
+    await user.click(await screen.findByRole("tab", { name: "경로 연결표" }));
+    expect(screen.getByRole("tab", { name: "경로 연결표" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("tabpanel", { name: "경로 연결표" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "화면 수집하러 가기" })).toHaveAttribute("href", "/demo/neulbom-bank?capture=1");
   });
 });

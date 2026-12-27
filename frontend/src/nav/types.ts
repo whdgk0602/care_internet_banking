@@ -13,6 +13,8 @@ export type NavRoute = {
   steps: NavStep[];
   /** The AI's 0-1 certainty about the target screen; absent for a hand-made route. */
   confidence?: number;
+  /** Why the AI chose that screen; absent for a hand-made route. */
+  reason?: string | null;
 };
 
 export type NavMapping = { id: number; appId: string; routes: NavRoute[]; source: "MANUAL" | "AI" };

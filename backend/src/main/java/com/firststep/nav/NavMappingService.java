@@ -108,7 +108,7 @@ public class NavMappingService {
                 missing.add(new NavMappingResult.Missing(d.key(), NO_ROUTE));
                 continue;
             }
-            routes.add(new NavRoute(d.key(), title, steps.get(), clamp(pick.get().confidence())));
+            routes.add(new NavRoute(d.key(), title, steps.get(), clamp(pick.get().confidence()), pick.get().reason()));
         }
 
         if (!missing.isEmpty()) {

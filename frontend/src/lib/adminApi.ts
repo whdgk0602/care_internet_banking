@@ -1,4 +1,5 @@
 import type { ScreenSnapshot } from "@/guide/locator";
+import type { NavRoute } from "@/nav/types";
 import { API_BASE_URL, ApiError } from "./api";
 
 /** Where the owner's admin token is kept for this browser tab (set on the metrics page). */
@@ -107,12 +108,21 @@ async function adminRequest(path: string, token: string, method: "GET" | "POST")
   }
 }
 
-/** The app's captured screens, oldest first. A wrong token is ApiError with status 401. */
-export async function fetchScreens(appId: string, token: string): Promise<ScreenSummary[]> {
+/** The app's captured screens, oldest first, and the links between them (the app's map). */
+export async function fetchCapture(
+  appId: string,
+  token: string,
+): Promise<{ screens: ScreenSummary[]; transitions: ScreenTransition[] }> {
   const path = `/api/apps/${encodeURIComponent(appId)}/screens`;
   const response = await adminRequest(path, token, "GET");
   if (!response.ok) throw new ApiError(`Request failed for ${path}`, response.status);
-  return ((await response.json()) as { screens: ScreenSummary[] }).screens;
+  const body = (await response.json()) as { screens: ScreenSummary[]; transitions?: ScreenTransition[] };
+  return { screens: body.screens, transitions: body.transitions ?? [] };
+}
+
+/** The app's captured screens, oldest first. A wrong token is ApiError with status 401. */
+export async function fetchScreens(appId: string, token: string): Promise<ScreenSummary[]> {
+  return (await fetchCapture(appId, token)).screens;
 }
 
 /**
@@ -131,6 +141,52 @@ export async function generateAiMapping(appId: string, scenarioId: string, token
 /** Approves a draft: it replaces the app's approved mapping. */
 export async function approveMapping(id: number, token: string): Promise<void> {
   const path = `/api/mappings/${id}/approve`;
+  const response = await adminRequest(path, token, "POST");
+  if (!response.ok) throw new ApiError(`Request failed for ${path}`, response.status);
+}
+
+/** id is null when a destination is missing: then nothing was saved and missing says why. */
+export type NavMappingResult = {
+  id: number | null;
+  routes: NavRoute[];
+  missing: { destination: string; reason: string }[];
+  aiCalls: number;
+  cacheHits: number;
+};
+
+export type NavMappingSummary = {
+  id: number;
+  appId: string;
+  status: "DRAFT" | "APPROVED" | "RETIRED";
+  source: "MANUAL" | "AI";
+  routes: NavRoute[];
+  createdAt: string;
+};
+
+/**
+ * Asks the AI which screen each destination is and builds the routes on the captured map. 201 (draft)
+ * and 422 (a destination missing) both come back as a result; 409, 503 and others are ApiError.
+ */
+export async function generateNavMapping(appId: string, token: string): Promise<NavMappingResult> {
+  const path = `/api/apps/${encodeURIComponent(appId)}/nav-mappings`;
+  const response = await adminRequest(path, token, "POST");
+  if (response.status !== 201 && response.status !== 422) {
+    throw new ApiError(`Request failed for ${path}`, response.status);
+  }
+  return (await response.json()) as NavMappingResult;
+}
+
+/** Route mapping drafts waiting for approval, newest first. */
+export async function fetchNavDrafts(appId: string, token: string): Promise<NavMappingSummary[]> {
+  const path = `/api/apps/${encodeURIComponent(appId)}/nav-mappings?status=DRAFT`;
+  const response = await adminRequest(path, token, "GET");
+  if (!response.ok) throw new ApiError(`Request failed for ${path}`, response.status);
+  return (await response.json()) as NavMappingSummary[];
+}
+
+/** Approves a route mapping draft: it replaces the app's approved one. */
+export async function approveNavMapping(id: number, token: string): Promise<void> {
+  const path = `/api/nav-mappings/${id}/approve`;
   const response = await adminRequest(path, token, "POST");
   if (!response.ok) throw new ApiError(`Request failed for ${path}`, response.status);
 }
