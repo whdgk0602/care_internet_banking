@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { locate } from "@/guide/locator";
 import { useTargetBox } from "@/guide/useTargetBox";
 import type { NavState } from "./navigatorMachine";
@@ -13,7 +14,13 @@ const BUBBLE_SPACE = 200;
  */
 export function NavigatorOverlay({ state }: { state: NavState }) {
   const visible = state.kind !== "waiting" && state.kind !== "arrived";
-  const box = useTargetBox(visible ? state.pointRef : null, locate);
+  const pointRef = visible ? state.pointRef : null;
+  const box = useTargetBox(pointRef, locate);
+
+  // A target below the fold (a long menu list) is brought on screen; one already visible stays put.
+  useEffect(() => {
+    if (pointRef !== null) locate(pointRef)?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [pointRef]);
   if (!visible) return null;
 
   const ring = box && {

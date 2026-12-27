@@ -113,4 +113,19 @@ describe("NavigatorProvider", () => {
     await settle();
     expect(onArrive).toHaveBeenCalledWith(3);
   });
+
+  it("scrolls the pointed element into view, so a target below the screen is found", async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this.getAttribute("aria-label") ?? this.textContent ?? "");
+    });
+    renderNav("bills");
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "전체메뉴" }));
+    await settle();
+    expect(scrolled.at(-1)).toContain("지로/공과금");
+    expect(Element.prototype.scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest", behavior: "smooth" });
+  });
 });
