@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { AppMapping } from "@/guide/types";
 import { fetchMapping } from "@/lib/api";
-import { DEMO_APPS, DEMO_SCENARIO_ID, type DemoAppId } from "./demoApps";
+import { DEMO_APPS, DEMO_SCENARIO_ID, TRANSFER_APP_IDS, type DemoAppId } from "./demoApps";
 
 type Source = "수동" | "AI" | "없음";
 
@@ -14,7 +14,7 @@ const sourceOf = (mapping: AppMapping): Source => (mapping.source === "AI" ? "AI
  * listens to every click on its document, so two apps in one document would interfere.
  */
 export function DemoGallery() {
-  const ids = Object.keys(DEMO_APPS) as DemoAppId[];
+  const ids = TRANSFER_APP_IDS;
   const [sources, setSources] = useState<Partial<Record<DemoAppId, Source>>>({});
 
   useEffect(() => {

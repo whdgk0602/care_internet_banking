@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { findGuideElement } from "./guideContext";
-import { locate, sanitizeText, takeSnapshot } from "./locator";
+import { locate, refOf, sanitizeText, takeSnapshot } from "./locator";
 
 function mount(html: string) {
   document.body.innerHTML = html;
@@ -108,6 +108,38 @@ describe("takeSnapshot", () => {
     `);
 
     expect(JSON.stringify(takeSnapshot())).not.toMatch(/\d{3,}/);
+  });
+});
+
+describe("popups", () => {
+  it("marks a snapshot taken under a modal dialog as popup, titled by the dialog", () => {
+    mount(`<h1>홈</h1><button>전체메뉴</button>
+      <div role="dialog" aria-modal="true"><h2>이벤트 안내</h2><button aria-label="닫기">X</button></div>`);
+    const snap = takeSnapshot();
+    expect(snap.popup).toBe(true);
+    expect(snap.title).toBe("이벤트 안내");
+    expect(snap.elements.map((e) => e.ref)).toEqual(["@button:전체메뉴", "@button:닫기"]);
+  });
+
+  it("leaves popup out when no modal dialog is showing", () => {
+    mount(`<h1>홈</h1><button>전체메뉴</button><div role="dialog" aria-modal="true" hidden><h2>숨김</h2></div>`);
+    const snap = takeSnapshot();
+    expect(snap).toEqual({ title: "홈", elements: [{ ref: "@button:전체메뉴", role: "button", name: "전체메뉴" }] });
+  });
+});
+
+describe("refOf", () => {
+  it("returns the same ref takeSnapshot gives, for a tap inside the element", () => {
+    mount(`<h1>메뉴</h1><button>조회</button><button>조회</button><button aria-label="전체메뉴"><span>≡</span></button>`);
+    const [, second] = document.querySelectorAll("button");
+    expect(refOf(second)).toBe("@button:조회#2");
+    expect(refOf(document.querySelector("span")!)).toBe("@button:전체메뉴");
+  });
+
+  it("is null for a tap on no element or on the guide's own UI", () => {
+    mount(`<h1>메뉴</h1><p>글</p><div data-guide-ui=""><button>다시 보기</button></div>`);
+    expect(refOf(document.querySelector("p")!)).toBeNull();
+    expect(refOf(document.querySelector("button")!)).toBeNull();
   });
 });
 

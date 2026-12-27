@@ -29,6 +29,16 @@ export interface Navigator {
 
 export const POPUP_NO_CLOSE_TEXT = "창을 닫으면 계속할 수 있어요.";
 export const OFF_PATH_NO_BACK_TEXT = "처음 화면으로 돌아가 볼까요?";
+export const OFF_PATH_HOME_TAB_TEXT = "여기는 다른 화면이에요. 아래 '홈'을 눌러 처음 화면으로 가요.";
+
+/** How to get back on an off-route screen: its back button, else the home tab, else just say so. */
+function wayBack(refs: string[]): { pointRef: string | null; text: string } {
+  const back = refs.find((ref) => clueOf(ref) === "back");
+  if (back) return { pointRef: back, text: clueText("back", nameOf(back)) };
+  const home = refs.find((ref) => clueOf(ref) === "tab" && nameOf(ref) === "홈");
+  if (home) return { pointRef: home, text: OFF_PATH_HOME_TAB_TEXT };
+  return { pointRef: null, text: OFF_PATH_NO_BACK_TEXT };
+}
 
 /**
  * Pure state machine for one way-finding run. Unlike the transfer guide it knows which screen is
@@ -81,10 +91,9 @@ export function createNavigator(opts: { route: NavRoute; emit: NavEmit }): Navig
       return set({ kind: "onPath", pointRef: ref, text: clueText(clueOf(ref), nameOf(ref)) });
     }
 
-    const back = now.refs.find((ref) => clueOf(ref) === "back") ?? null;
     const offPathCount = previous === "offPath" ? state.offPathCount : state.offPathCount + 1;
     if (previous !== "offPath") emit("nav_off_path", now.title);
-    return set({ kind: "offPath", pointRef: back, text: back ? clueText("back", nameOf(back)) : OFF_PATH_NO_BACK_TEXT, offPathCount });
+    return set({ kind: "offPath", ...wayBack(now.refs), offPathCount });
   }
 
   return {

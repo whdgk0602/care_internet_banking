@@ -98,6 +98,14 @@ describe("navigatorMachine", () => {
     expect(types()).toEqual(["nav_started", "nav_off_path", "nav_recovered"]);
   });
 
+  it("points at the home tab when an off-route screen has no back button", () => {
+    const { nav } = setup();
+    const s = nav.update({ title: "상품", popup: false, refs: ["@button:예금", "@button:홈", "@button:조회"] });
+    expect(s.kind).toBe("offPath");
+    expect(s.pointRef).toBe("@button:홈");
+    expect(s.text).toBe("여기는 다른 화면이에요. 아래 '홈'을 눌러 처음 화면으로 가요.");
+  });
+
   it("offPath with no back element falls back to a plain notice", () => {
     const { nav } = setup();
     const s = nav.update({ title: "어딘가", popup: false, refs: ["@button:확인"] });

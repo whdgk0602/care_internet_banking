@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { DEMO_APPS, DEMO_SCENARIO_ID, type DemoAppId } from "@/demo/demoApps";
+import { DEMO_APPS, DEMO_SCENARIO_ID, TRANSFER_APP_IDS, type DemoAppId } from "@/demo/demoApps";
 import {
   approveMapping,
   fetchScreens,
@@ -13,7 +13,7 @@ import {
 import { ApiError, fetchScenario } from "@/lib/api";
 import { AdminGate } from "./AdminGate";
 
-const APP_IDS = Object.keys(DEMO_APPS) as DemoAppId[];
+const APP_IDS = TRANSFER_APP_IDS;
 
 type Generation =
   | { kind: "idle" }

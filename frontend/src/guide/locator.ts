@@ -9,7 +9,8 @@ export type ElementRole = "button" | "link" | "textbox" | "field";
 
 export type SnapshotElement = { ref: string; role: ElementRole; name: string; guideKey?: string };
 
-export type ScreenSnapshot = { title: string; elements: SnapshotElement[] };
+/** popup is present (true) only while a modal dialog covers the screen; the title is then the dialog's. */
+export type ScreenSnapshot = { title: string; elements: SnapshotElement[]; popup?: true };
 
 const MAX_TEXT = 40;
 const CANDIDATES = 'button, [role="button"], a[href], input, textarea, select, [data-guide-value]';
@@ -89,14 +90,35 @@ function collect(root: ParentNode): Located[] {
 
 /** What the screen offers, by role and name only: no values, no digits runs. */
 export function takeSnapshot(root: ParentNode = document): ScreenSnapshot {
-  const heading = root.querySelector("h1") ?? root.querySelector("h2");
-  return {
+  const dialog = openDialog(root);
+  const titleRoot = dialog ?? root;
+  const heading = titleRoot.querySelector("h1") ?? titleRoot.querySelector("h2");
+  const snapshot: ScreenSnapshot = {
     title: heading ? sanitizeText(heading.textContent ?? "") : "",
     elements: collect(root).map(({ el, ref, role, name }) => {
       const guideKey = el.getAttribute("data-guide-key");
       return guideKey ? { ref, role, name, guideKey } : { ref, role, name };
     }),
   };
+  if (dialog) snapshot.popup = true;
+  return snapshot;
+}
+
+/** A modal dialog that is showing (not hidden), if any: a popup over the screen. */
+function openDialog(root: ParentNode): HTMLElement | null {
+  for (const el of root.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')) {
+    if (!el.closest("[hidden], [aria-hidden='true']")) return el;
+  }
+  return null;
+}
+
+/** The ref of the element a tap landed in (the innermost one), or null when it landed on none. */
+export function refOf(target: Element, root: ParentNode = document): string | null {
+  let best: Located | null = null;
+  for (const item of collect(root)) {
+    if (item.el.contains(target) && (best === null || best.el.contains(item.el))) best = item;
+  }
+  return best?.ref ?? null;
 }
 
 /** The element a ref points at on the current screen, or null when it is not there (yet). */
