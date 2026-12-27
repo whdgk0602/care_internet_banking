@@ -1,4 +1,5 @@
 import type { AppMapping, GuideEvent, Scenario } from "@/guide/types";
+import type { NavMapping } from "@/nav/types";
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
 
@@ -47,6 +48,11 @@ export function fetchMapping(appId: string, scenarioId: string): Promise<AppMapp
   return getJson<AppMapping>(
     `/api/apps/${encodeURIComponent(appId)}/scenarios/${encodeURIComponent(scenarioId)}/mapping`,
   );
+}
+
+/** The approved route mapping of a practice app; ApiError with status 404 when none is approved. */
+export function fetchNavMapping(appId: string): Promise<NavMapping> {
+  return getJson<NavMapping>(`/api/apps/${encodeURIComponent(appId)}/nav-mapping`);
 }
 
 const DESTINATION_KEYS = ["transfer", "balance", "history", "bills"] as const;

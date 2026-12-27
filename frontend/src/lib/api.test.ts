@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, LOAD_TIMEOUT_MS, classifyDestination, fetchMapping, fetchScenario, postEvents, postEventsOnExit } from "./api";
+import { ApiError, LOAD_TIMEOUT_MS, classifyDestination, fetchMapping, fetchNavMapping, fetchScenario, postEvents, postEventsOnExit } from "./api";
 import type { GuideEvent } from "@/guide/types";
 
 const event: GuideEvent = {
@@ -159,5 +159,20 @@ describe("classifyDestination", () => {
     expect(await classifyDestination("x")).toBeNull();
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
     expect(await classifyDestination("x")).toBeNull();
+  });
+});
+
+describe("fetchNavMapping", () => {
+  it("GETs the approved route mapping of an app", async () => {
+    const mapping = { id: 3, appId: "neulbom-bank", routes: [], source: "AI" };
+    const fn = vi.fn(async () => Response.json(mapping));
+    vi.stubGlobal("fetch", fn);
+    expect(await fetchNavMapping("neulbom-bank")).toEqual(mapping);
+    expect((fn.mock.calls[0] as unknown as [string])[0]).toBe("http://localhost:8080/api/apps/neulbom-bank/nav-mapping");
+  });
+
+  it("throws ApiError 404 when none is approved", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 404 })));
+    await expect(fetchNavMapping("neulbom-bank")).rejects.toMatchObject({ name: "ApiError", status: 404 });
   });
 });
