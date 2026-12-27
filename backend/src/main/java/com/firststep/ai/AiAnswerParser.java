@@ -51,7 +51,7 @@ public class AiAnswerParser {
     }
 
     /** Some free models wrap JSON in a markdown code fence even when asked not to. */
-    private static String stripFence(String text) {
+    public static String stripFence(String text) {
         if (!text.startsWith("```")) {
             return text;
         }
