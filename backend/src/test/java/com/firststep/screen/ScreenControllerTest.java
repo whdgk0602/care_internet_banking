@@ -118,7 +118,7 @@ class ScreenControllerTest {
 
     @Test
     void rejectsMoreThanThirtyScreens() throws Exception {
-        String many = IntStream.range(0, 31).mapToObj(i -> INTRO).collect(Collectors.joining(","));
+        String many = IntStream.range(0, 61).mapToObj(i -> INTRO).collect(Collectors.joining(","));
         putScreens("screen-many", "{\"screens\":[" + many + "]}").andExpect(status().isBadRequest());
     }
 
@@ -155,5 +155,59 @@ class ScreenControllerTest {
     @Test
     void rejectsOverlongNames() throws Exception {
         putScreens("screen-long", body(screenWith("가".repeat(41)))).andExpect(status().isBadRequest());
+    }
+
+    private static String withTransitions(String transitions, String... screens) {
+        return "{\"screens\":[" + String.join(",", screens) + "],\"transitions\":[" + transitions + "]}";
+    }
+
+    @Test
+    void storesTransitionsAndPopupWithScreens() throws Exception {
+        String popup = """
+                {"title":"이벤트 안내","popup":true,"elements":[{"ref":"@button:닫기","role":"button","name":"닫기"}]}""";
+        putScreens("screen-links", withTransitions("""
+                {"from":0,"elementRef":"@button:닫기","to":1},{"from":1,"elementRef":"@button:이체","to":2}""", popup, HOME, INTRO))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/apps/screen-links/screens").header("X-Admin-Token", ADMIN))
+                .andExpect(jsonPath("$.screens[0].popup").value(true))
+                .andExpect(jsonPath("$.screens[1].popup").value(false))
+                .andExpect(jsonPath("$.transitions.length()").value(2))
+                .andExpect(jsonPath("$.transitions[1].from").value(1))
+                .andExpect(jsonPath("$.transitions[1].elementRef").value("@button:이체"))
+                .andExpect(jsonPath("$.transitions[1].to").value(2));
+    }
+
+    @Test
+    void acceptsScreensWithoutTransitionsAndReplacesOldOnes() throws Exception {
+        putScreens("screen-relink", withTransitions("{\"from\":0,\"elementRef\":\"@button:시작하기\",\"to\":1}", INTRO, HOME))
+                .andExpect(status().isOk());
+        putScreens("screen-relink", body(INTRO, HOME)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/apps/screen-relink/screens").header("X-Admin-Token", ADMIN))
+                .andExpect(jsonPath("$.transitions.length()").value(0));
+    }
+
+    @Test
+    void rejectsTransitionFromAnElementNotOnThatScreen() throws Exception {
+        putScreens("screen-badlink", withTransitions("{\"from\":0,\"elementRef\":\"@button:이체\",\"to\":1}", INTRO, HOME))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasItem("Transition 0: @button:이체 is not on screen 0")));
+    }
+
+    @Test
+    void rejectsTransitionOutOfRangeOrToItself() throws Exception {
+        putScreens("screen-badlink", withTransitions("{\"from\":0,\"elementRef\":\"@button:시작하기\",\"to\":5}", INTRO, HOME))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasItem("Transition 0: from and to must be screen indexes 0-1")));
+        putScreens("screen-badlink", withTransitions("{\"from\":0,\"elementRef\":\"@button:시작하기\",\"to\":0}", INTRO, HOME))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", hasItem("Transition 0: must lead to another screen")));
+    }
+
+    @Test
+    void rejectsTooManyTransitions() throws Exception {
+        String many = IntStream.range(0, 301).mapToObj(i -> "{\"from\":0,\"elementRef\":\"@button:시작하기\",\"to\":1}")
+                .collect(Collectors.joining(","));
+        putScreens("screen-manylinks", withTransitions(many, INTRO, HOME)).andExpect(status().isBadRequest());
     }
 }

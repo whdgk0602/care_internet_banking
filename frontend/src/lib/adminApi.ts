@@ -28,15 +28,23 @@ export async function fetchMetrics(scenarioId: string, appId: string, token: str
   return (await response.json()) as ScenarioMetrics;
 }
 
-/** Replaces the captured screens of a demo app. A wrong token is ApiError with status 401. */
-export async function putScreens(appId: string, screens: ScreenSnapshot[], token: string): Promise<{ count: number }> {
+/** Tapping elementRef on screen `from` led to screen `to` (indexes into the screens sent with it). */
+export type ScreenTransition = { from: number; elementRef: string; to: number };
+
+/** Replaces the captured screens of a demo app and the links between them. A wrong token is ApiError with status 401. */
+export async function putScreens(
+  appId: string,
+  screens: ScreenSnapshot[],
+  token: string,
+  transitions: ScreenTransition[] = [],
+): Promise<{ count: number }> {
   const path = `/api/apps/${encodeURIComponent(appId)}/screens`;
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: "PUT",
       headers: { "X-Admin-Token": token, "Content-Type": "application/json" },
-      body: JSON.stringify({ screens }),
+      body: JSON.stringify({ screens, transitions }),
     });
   } catch (e) {
     throw new ApiError(`Network error for ${path}: ${String(e)}`, null);

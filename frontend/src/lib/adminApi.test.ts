@@ -51,8 +51,19 @@ describe("putScreens", () => {
     expect(init.method).toBe("PUT");
     expect((init.headers as Record<string, string>)["X-Admin-Token"]).toBe("dev-admin");
     expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
-    expect(JSON.parse(init.body as string)).toEqual({ screens });
+    expect(JSON.parse(init.body as string)).toEqual({ screens, transitions: [] });
     expect(result).toEqual({ count: 1 });
+  });
+
+  it("sends the links between screens with them", async () => {
+    const fn = vi.fn(async () => Response.json({ count: 1 }));
+    vi.stubGlobal("fetch", fn);
+    const transitions = [{ from: 0, elementRef: "@button:이체", to: 1 }];
+
+    await putScreens("neulbom-bank", screens, "dev-admin", transitions);
+
+    const [, init] = fn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ screens, transitions });
   });
 
   it("throws ApiError with status 401 for a wrong token", async () => {
