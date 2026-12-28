@@ -1,1 +1,9 @@
+pluginManagement {
+	repositories {
+		// Google's copy of Maven Central first: Render's shared build IPs often get 429 from Maven Central.
+		maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+		gradlePluginPortal()
+	}
+}
+
 rootProject.name = 'backend'
