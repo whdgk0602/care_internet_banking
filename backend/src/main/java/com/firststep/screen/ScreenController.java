@@ -16,13 +16,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class ScreenController {
 
-    public record PutScreensRequest(List<ScreenSnapshot> screens) { }
+    public record PutScreensRequest(List<ScreenSnapshot> screens, List<ScreenTransition> transitions) { }
 
     public record CountView(int count) { }
 
-    public record ScreenView(int seq, String title, String screenHash, int elementCount, Instant capturedAt) { }
+    public record ScreenView(int seq, String title, String screenHash, int elementCount, boolean popup, Instant capturedAt) { }
 
-    public record ScreensView(List<ScreenView> screens) { }
+    public record ScreensView(List<ScreenView> screens, List<ScreenTransition> transitions) { }
 
     private final ScreenService service;
 
@@ -33,15 +33,15 @@ public class ScreenController {
     @AdminOnly
     @PutMapping("/api/apps/{appId}/screens")
     public CountView put(@PathVariable String appId, @RequestBody PutScreensRequest request) {
-        return new CountView(service.replace(appId, request == null ? null : request.screens()));
+        return new CountView(service.replace(appId, request == null ? null : request.screens(), request == null ? null : request.transitions()));
     }
 
     @AdminOnly
     @GetMapping("/api/apps/{appId}/screens")
     public ScreensView list(@PathVariable String appId) {
         return new ScreensView(service.list(appId).stream()
-                .map(s -> new ScreenView(s.getSeq(), s.getTitle(), s.getScreenHash(), s.getElements().size(), s.getCapturedAt()))
-                .toList());
+                .map(s -> new ScreenView(s.getSeq(), s.getTitle(), s.getScreenHash(), s.getElements().size(), s.isPopup(), s.getCapturedAt()))
+                .toList(), service.transitions(appId));
     }
 
     @ExceptionHandler(InvalidScreensException.class)

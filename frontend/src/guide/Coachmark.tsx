@@ -2,57 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { findGuideElement, useGuideContext, useGuideState } from "./guideContext";
-
-type Box = { top: number; left: number; width: number; height: number };
+import { type Box, useTargetBox } from "./useTargetBox";
 
 const HOLE_PADDING = 8;
 /** How long guide mode waits for a missing target before it offers a way out. */
 export const MISSING_TARGET_MS = 5000;
 const BUBBLE_SPACE = 220;
-
-function sameBox(a: Box | null, b: Box | null) {
-  if (a === null || b === null) return a === b;
-  return a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height;
-}
-
-/**
- * Tracks where the element with this guide key is on screen. Returns null while it is
- * not rendered (e.g. right after a screen change) and picks it up as soon as it appears.
- */
-function useTargetBox(key: string | null): Box | null {
-  const [box, setBox] = useState<Box | null>(null);
-
-  useEffect(() => {
-    let frame: number | null = null;
-    const measure = () => {
-      frame = null;
-      const el = key === null ? null : findGuideElement(key);
-      let next: Box | null = null;
-      if (el) {
-        const r = el.getBoundingClientRect();
-        next = { top: r.top, left: r.left, width: r.width, height: r.height };
-      }
-      setBox((prev) => (sameBox(prev, next) ? prev : next));
-    };
-    const schedule = () => {
-      if (frame === null) frame = requestAnimationFrame(measure);
-    };
-
-    measure();
-    const observer = new MutationObserver(schedule);
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
-    window.addEventListener("resize", schedule);
-    window.addEventListener("scroll", schedule, true);
-    return () => {
-      if (frame !== null) cancelAnimationFrame(frame);
-      observer.disconnect();
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("scroll", schedule, true);
-    };
-  }, [key]);
-
-  return box;
-}
 
 /**
  * True once the target for this key has stayed off screen for MISSING_TARGET_MS. A bad mapping

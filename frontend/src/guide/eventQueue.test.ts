@@ -105,4 +105,14 @@ describe("createEventQueue", () => {
 
     expect(() => queue.flushOnExit()).not.toThrow();
   });
+
+  it("carries a menu-finding detail only when given", () => {
+    const { queue, sendOnExit } = setup();
+    queue.push("nav_started", { intentKey: "bills", detail: "keyword" });
+    queue.push("nav_recovered", { intentKey: "bills" });
+    queue.flushOnExit();
+    const [events] = sendOnExit.mock.calls[0];
+    expect(events[0]).toMatchObject({ type: "nav_started", intentKey: "bills", detail: "keyword" });
+    expect(events[1]).not.toHaveProperty("detail");
+  });
 });

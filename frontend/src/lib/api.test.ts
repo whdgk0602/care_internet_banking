@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, LOAD_TIMEOUT_MS, fetchMapping, fetchScenario, postEvents, postEventsOnExit } from "./api";
+import { ApiError, LOAD_TIMEOUT_MS, classifyDestination, fetchMapping, fetchNavMapping, fetchScenario, postEvents, postEventsOnExit } from "./api";
 import type { GuideEvent } from "@/guide/types";
 
 const event: GuideEvent = {
@@ -138,5 +138,41 @@ describe("loading timeout", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("classifyDestination", () => {
+  it("POSTs the text and returns the destination", async () => {
+    const fn = vi.fn(async () => Response.json({ destination: "bills" }));
+    vi.stubGlobal("fetch", fn);
+    expect(await classifyDestination("전기세")).toBe("bills");
+    const [url, init] = fn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/destinations/classify");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({ text: "전기세" });
+  });
+
+  it("is null for an unknown key, an error status or a network failure", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ destination: "loan" })));
+    expect(await classifyDestination("대출")).toBeNull();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ destination: null }, { status: 429 })));
+    expect(await classifyDestination("x")).toBeNull();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    expect(await classifyDestination("x")).toBeNull();
+  });
+});
+
+describe("fetchNavMapping", () => {
+  it("GETs the approved route mapping of an app", async () => {
+    const mapping = { id: 3, appId: "neulbom-bank", routes: [], source: "AI" };
+    const fn = vi.fn(async () => Response.json(mapping));
+    vi.stubGlobal("fetch", fn);
+    expect(await fetchNavMapping("neulbom-bank")).toEqual(mapping);
+    expect((fn.mock.calls[0] as unknown as [string])[0]).toBe("http://localhost:8080/api/apps/neulbom-bank/nav-mapping");
+  });
+
+  it("throws ApiError 404 when none is approved", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 404 })));
+    await expect(fetchNavMapping("neulbom-bank")).rejects.toMatchObject({ name: "ApiError", status: 404 });
   });
 });

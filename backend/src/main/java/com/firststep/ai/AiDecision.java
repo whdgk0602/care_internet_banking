@@ -58,7 +58,7 @@ public class AiDecision {
     protected AiDecision() {
     }
 
-    AiDecision(String appId, String scenarioId, String screenHash, String model, String promptVersion,
+    public AiDecision(String appId, String scenarioId, String screenHash, String model, String promptVersion,
                String inputSummary, String outputJson) {
         this.appId = appId;
         this.scenarioId = scenarioId;

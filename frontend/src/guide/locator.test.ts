@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { findGuideElement } from "./guideContext";
-import { locate, sanitizeText, takeSnapshot } from "./locator";
+import { locate, refOf, sanitizeText, takeSnapshot } from "./locator";
 
 function mount(html: string) {
   document.body.innerHTML = html;
@@ -111,6 +111,38 @@ describe("takeSnapshot", () => {
   });
 });
 
+describe("popups", () => {
+  it("marks a snapshot taken under a modal dialog as popup, titled by the dialog", () => {
+    mount(`<h1>홈</h1><button>전체메뉴</button>
+      <div role="dialog" aria-modal="true"><h2>이벤트 안내</h2><button aria-label="닫기">X</button></div>`);
+    const snap = takeSnapshot();
+    expect(snap.popup).toBe(true);
+    expect(snap.title).toBe("이벤트 안내");
+    expect(snap.elements.map((e) => e.ref)).toEqual(["@button:전체메뉴", "@button:닫기"]);
+  });
+
+  it("leaves popup out when no modal dialog is showing", () => {
+    mount(`<h1>홈</h1><button>전체메뉴</button><div role="dialog" aria-modal="true" hidden><h2>숨김</h2></div>`);
+    const snap = takeSnapshot();
+    expect(snap).toEqual({ title: "홈", elements: [{ ref: "@button:전체메뉴", role: "button", name: "전체메뉴" }] });
+  });
+});
+
+describe("refOf", () => {
+  it("returns the same ref takeSnapshot gives, for a tap inside the element", () => {
+    mount(`<h1>메뉴</h1><button>조회</button><button>조회</button><button aria-label="전체메뉴"><span>≡</span></button>`);
+    const [, second] = document.querySelectorAll("button");
+    expect(refOf(second)).toBe("@button:조회#2");
+    expect(refOf(document.querySelector("span")!)).toBe("@button:전체메뉴");
+  });
+
+  it("is null for a tap on no element or on the guide's own UI", () => {
+    mount(`<h1>메뉴</h1><p>글</p><div data-guide-ui=""><button>다시 보기</button></div>`);
+    expect(refOf(document.querySelector("p")!)).toBeNull();
+    expect(refOf(document.querySelector("button")!)).toBeNull();
+  });
+});
+
 describe("findGuideElement", () => {
   it("finds an element by semantic locator or by data-guide-key", () => {
     mount(`<button>보내기</button><button data-guide-key="send">이체</button>`);
@@ -118,5 +150,25 @@ describe("findGuideElement", () => {
     expect(findGuideElement("@button:보내기")?.textContent).toBe("보내기");
     expect(findGuideElement("send")?.textContent).toBe("이체");
     expect(findGuideElement("@button:없음")).toBeNull();
+  });
+});
+
+describe("pages kept hidden by the router", () => {
+  // Next keeps recently visited pages mounted under display:none; they are not on screen.
+  const hiddenPage = `
+    <div style="display: none !important">
+      <section><h1>홈</h1><button>뒤로 가기</button>
+        <div role="dialog" aria-modal="true"><h2>이벤트 안내</h2><button>닫기</button></div>
+      </section>
+    </div>`;
+
+  it("ignores a hidden page's dialog and buttons", () => {
+    document.body.innerHTML = `${hiddenPage}<main><h1>상품</h1><button>홈</button></main>`;
+    const snapshot = takeSnapshot();
+    expect(snapshot.popup).toBeUndefined();
+    expect(snapshot.title).toBe("상품");
+    expect(snapshot.elements.map((e) => e.ref)).toEqual(["@button:홈"]);
+    expect(locate("@button:뒤로 가기")).toBeNull();
+    expect(locate("@button:닫기")).toBeNull();
   });
 });

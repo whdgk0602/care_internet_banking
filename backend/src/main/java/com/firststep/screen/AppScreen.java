@@ -43,6 +43,9 @@ public class AppScreen {
     @Column(name = "captured_at", nullable = false)
     private Instant capturedAt;
 
+    @Column(nullable = false)
+    private boolean popup;
+
     @Transient
     private List<SnapshotElement> elements;
 
@@ -50,13 +53,14 @@ public class AppScreen {
     }
 
     AppScreen(String appId, int seq, String screenHash, String title, String elementsJson,
-              List<SnapshotElement> elements, Instant capturedAt) {
+              List<SnapshotElement> elements, boolean popup, Instant capturedAt) {
         this.appId = appId;
         this.seq = seq;
         this.screenHash = screenHash;
         this.title = title;
         this.elementsJson = elementsJson;
         this.elements = elements;
+        this.popup = popup;
         this.capturedAt = capturedAt;
     }
 
@@ -72,4 +76,5 @@ public class AppScreen {
     public String getElementsJson() { return elementsJson; }
     public List<SnapshotElement> getElements() { return elements; }
     public Instant getCapturedAt() { return capturedAt; }
+    public boolean isPopup() { return popup; }
 }

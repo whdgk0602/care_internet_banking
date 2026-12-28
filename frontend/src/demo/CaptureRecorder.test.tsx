@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenSnapshot } from "@/guide/locator";
@@ -30,7 +31,32 @@ function ScreenB() {
   );
 }
 
-const settle = () => act(() => vi.advanceTimersByTime(CAPTURE_SETTLE_MS));
+/** A two-screen app: 이체 goes forward, 뒤로 comes back, 광고 닫기 changes nothing on screen. */
+function TwoScreens() {
+  const [at, setAt] = useState<"a" | "b">("a");
+  return at === "a" ? (
+    <div>
+      <h1>홈</h1>
+      <button type="button" onClick={() => setAt("b")}>
+        이체
+      </button>
+      <button type="button">아무것도 안 함</button>
+    </div>
+  ) : (
+    <div>
+      <h1>얼마를 보낼까요?</h1>
+      <button type="button" onClick={() => setAt("a")}>
+        뒤로
+      </button>
+    </div>
+  );
+}
+
+/** Lets the screen-change observer (a microtask) see the last change, then waits out the settle time. */
+const settle = async () => {
+  await act(async () => {});
+  await act(() => vi.advanceTimersByTime(CAPTURE_SETTLE_MS));
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -171,5 +197,118 @@ describe("CaptureRecorder", () => {
     const withToken = renderToString(<CaptureRecorder appId="dotori-bank" />);
 
     expect(withToken).toBe(withoutToken);
+  });
+});
+
+describe("CaptureRecorder links between screens", () => {
+  async function capture() {
+    sessionStorage.setItem(ADMIN_TOKEN_KEY, "dev-admin");
+    vi.mocked(putScreens).mockResolvedValue({ count: 2 });
+    render(
+      <>
+        <CaptureRecorder appId="neulbom-bank" />
+        <TwoScreens />
+      </>,
+    );
+    await settle();
+  }
+
+  async function sendAndGetTransitions() {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "보내기" }));
+    });
+    return vi.mocked(putScreens).mock.calls[0][3];
+  }
+
+  it("records which element led from one screen to the next, and back to a seen screen", async () => {
+    await capture();
+    fireEvent.click(screen.getByRole("button", { name: "이체" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
+    await settle();
+    expect(screen.getByText("수집한 화면 2개")).toBeInTheDocument();
+    expect(await sendAndGetTransitions()).toEqual([
+      { from: 0, elementRef: "@button:이체", to: 1 },
+      { from: 1, elementRef: "@button:뒤로", to: 0 },
+    ]);
+  });
+
+  it("a tap that changes nothing records no link", async () => {
+    await capture();
+    fireEvent.click(screen.getByRole("button", { name: "아무것도 안 함" }));
+    await settle();
+    expect(await sendAndGetTransitions()).toEqual([]);
+  });
+
+  it("drops a tap made before the screen it was on was recorded, instead of a link the server rejects", async () => {
+    sessionStorage.setItem(ADMIN_TOKEN_KEY, "dev-admin");
+    vi.mocked(putScreens).mockResolvedValue({ count: 2 });
+    function ThreeScreens() {
+      const [at, setAt] = useState(0);
+      const titles = ["홈", "전체메뉴", "입출금내역"];
+      return (
+        <div>
+          <h1>{titles[at]}</h1>
+          {at === 0 && <button type="button" onClick={() => setAt(1)}>전체메뉴</button>}
+          {at === 1 && <button type="button" onClick={() => setAt(2)}>입출금내역</button>}
+          {at === 2 && <button type="button">조회하기</button>}
+        </div>
+      );
+    }
+    render(
+      <>
+        <CaptureRecorder appId="neulbom-bank" />
+        <ThreeScreens />
+      </>,
+    );
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "전체메뉴" }));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "입출금내역" })); // within the settle time
+    await settle();
+    const links = (await sendAndGetTransitions()) ?? [];
+    expect(links).not.toContainEqual(expect.objectContaining({ from: 0, elementRef: "@button:입출금내역" }));
+  });
+
+  it("records the same link once", async () => {
+    await capture();
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole("button", { name: "이체" }));
+      await settle();
+      fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
+      await settle();
+    }
+    expect(await sendAndGetTransitions()).toHaveLength(2);
+  });
+
+  it("counts a popup and the screen under it as two screens", async () => {
+    sessionStorage.setItem(ADMIN_TOKEN_KEY, "dev-admin");
+    vi.mocked(putScreens).mockResolvedValue({ count: 2 });
+    function WithPopup() {
+      const [open, setOpen] = useState(true);
+      return (
+        <div>
+          <h1>홈</h1>
+          {open && (
+            <div role="dialog" aria-modal="true">
+              <h2>홈</h2>
+              <button type="button" aria-label="닫기" onClick={() => setOpen(false)} />
+            </div>
+          )}
+        </div>
+      );
+    }
+    render(
+      <>
+        <CaptureRecorder appId="neulbom-bank" />
+        <WithPopup />
+        <button type="button">다른 버튼</button>
+      </>,
+    );
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+    await settle();
+    expect(screen.getByText("수집한 화면 2개")).toBeInTheDocument();
+    expect(await sendAndGetTransitions()).toEqual([{ from: 0, elementRef: "@button:닫기", to: 1 }]);
   });
 });

@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { takeSnapshot, type ScreenSnapshot } from "@/guide/locator";
-import { ADMIN_TOKEN_KEY, putScreens } from "@/lib/adminApi";
+import { refOf, takeSnapshot, type ScreenSnapshot } from "@/guide/locator";
+import { ADMIN_TOKEN_KEY, putScreens, type ScreenTransition } from "@/lib/adminApi";
 import { ApiError } from "@/lib/api";
 
 /** The screen must stay still this long before it is recorded, so half-drawn screens are skipped. */
@@ -10,8 +10,11 @@ export const CAPTURE_SETTLE_MS = 600;
 
 type SendState = { kind: "idle" } | { kind: "sending" } | { kind: "sent"; count: number } | { kind: "error"; text: string };
 
-/** Title + structure, like the server's AI cache key: same buttons under another title is another screen. */
-const keyOf = (s: ScreenSnapshot) => `${s.title}\n${s.elements.map((e) => e.ref).sort().join("\n")}`;
+/**
+ * Title + structure, like the server's AI cache key: same buttons under another title is another
+ * screen, and a popup over a screen is another screen than the screen alone.
+ */
+const keyOf = (s: ScreenSnapshot) => `${s.popup ? "popup\n" : ""}${s.title}\n${s.elements.map((e) => e.ref).sort().join("\n")}`;
 
 const noSubscribe = () => () => {};
 /** The server cannot see sessionStorage: "unknown" there, so the first client render matches it. */
@@ -34,15 +37,36 @@ export function CaptureRecorder({ appId }: { appId: string }) {
   const token = useSyncExternalStore(noSubscribe, readToken, serverToken);
   const [screens, setScreens] = useState<ScreenSnapshot[]>([]);
   const [send, setSend] = useState<SendState>({ kind: "idle" });
-  const seen = useRef(new Set<string>());
+  /** Screen key → its index in `screens`. */
+  const seen = useRef(new Map<string, number>());
+  /** The links between screens, the app's map: which tap on which screen led where. */
+  const links = useRef<ScreenTransition[]>([]);
+  const current = useRef<number | null>(null);
+  /** The recorded screens by index, readable at tap time (the state above updates later). */
+  const byIndex = useRef<ScreenSnapshot[]>([]);
+  /** The last tap on an element, waiting to see which screen it leads to. */
+  const pendingTap = useRef<{ from: number; ref: string } | null>(null);
 
   const record = useCallback(() => {
     const snapshot = takeSnapshot();
     if (snapshot.elements.length === 0) return;
     const key = keyOf(snapshot);
-    if (seen.current.has(key)) return;
-    seen.current.add(key);
-    setScreens((prev) => [...prev, snapshot]);
+    let index = seen.current.get(key);
+    if (index === undefined) {
+      index = seen.current.size;
+      seen.current.set(key, index);
+      byIndex.current = [...byIndex.current, snapshot];
+      setScreens((prev) => [...prev, snapshot]);
+    }
+    const tap = pendingTap.current;
+    pendingTap.current = null;
+    if (tap && tap.from !== index) {
+      const to = index;
+      if (!links.current.some((l) => l.from === tap.from && l.elementRef === tap.ref && l.to === to)) {
+        links.current = [...links.current, { from: tap.from, elementRef: tap.ref, to }];
+      }
+    }
+    current.current = index;
   }, []);
 
   useEffect(() => {
@@ -58,15 +82,32 @@ export function CaptureRecorder({ appId }: { appId: string }) {
       schedule();
     });
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    // Capture phase, before the app reacts: remember which element was tapped on which screen.
+    const onClick = (e: MouseEvent) => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target || target.closest("[data-guide-ui]") || current.current === null) return;
+      const ref = refOf(target);
+      if (!ref) return;
+      // A tap faster than the settle time lands on a screen not recorded yet: its link would name the
+      // wrong screen (and the server would refuse the whole upload), so it is left out.
+      const on = byIndex.current[current.current];
+      pendingTap.current = on?.elements.some((e) => e.ref === ref) ? { from: current.current, ref } : null;
+    };
+    document.addEventListener("click", onClick, true);
     schedule();
     return () => {
+      document.removeEventListener("click", onClick, true);
       observer.disconnect();
       if (timer !== null) clearTimeout(timer);
     };
   }, [token, record]);
 
   const restart = () => {
-    seen.current = new Set();
+    seen.current = new Map();
+    byIndex.current = [];
+    links.current = [];
+    current.current = null;
+    pendingTap.current = null;
     setScreens([]);
     setSend({ kind: "idle" });
     setTimeout(record, CAPTURE_SETTLE_MS);
@@ -76,7 +117,7 @@ export function CaptureRecorder({ appId }: { appId: string }) {
     if (!token) return;
     setSend({ kind: "sending" });
     try {
-      const { count } = await putScreens(appId, screens, token);
+      const { count } = await putScreens(appId, screens, token, links.current);
       setSend({ kind: "sent", count });
     } catch (e) {
       setSend({ kind: "error", text: e instanceof ApiError && e.status === 401 ? "토큰을 확인해 주세요" : "보내지 못했어요. 다시 눌러 주세요" });

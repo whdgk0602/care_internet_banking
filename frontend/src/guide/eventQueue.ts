@@ -5,7 +5,7 @@ const FLUSH_INTERVAL_MS = 2000;
 const FLUSH_SIZE = 10;
 
 export type EventQueue = {
-  push(type: GuideEventType, extra?: { intentKey?: string; answer?: string }): void;
+  push(type: GuideEventType, extra?: { intentKey?: string; answer?: string; detail?: string }): void;
   flush(): Promise<void>;
   flushOnExit(): void;
 };
@@ -57,6 +57,7 @@ export function createEventQueue(
       };
       if (extra?.intentKey !== undefined) event.intentKey = extra.intentKey;
       if (extra?.answer !== undefined) event.answer = extra.answer as IntentAnswer;
+      if (extra?.detail !== undefined) event.detail = extra.detail;
       buffer.push(event);
 
       if (buffer.length >= FLUSH_SIZE) {

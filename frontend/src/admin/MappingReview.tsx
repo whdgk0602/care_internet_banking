@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { DEMO_APPS, DEMO_SCENARIO_ID, type DemoAppId } from "@/demo/demoApps";
+import { DEMO_APPS, DEMO_SCENARIO_ID, TRANSFER_APP_IDS, type DemoAppId } from "@/demo/demoApps";
 import {
   approveMapping,
   fetchScreens,
@@ -12,8 +12,9 @@ import {
 } from "@/lib/adminApi";
 import { ApiError, fetchScenario } from "@/lib/api";
 import { AdminGate } from "./AdminGate";
+import { RouteReview } from "./RouteReview";
 
-const APP_IDS = Object.keys(DEMO_APPS) as DemoAppId[];
+const APP_IDS = TRANSFER_APP_IDS;
 
 type Generation =
   | { kind: "idle" }
@@ -43,8 +44,41 @@ export function MappingReview() {
         <p className="text-stone-600">수집한 화면으로 AI가 초안을 만들고, 사람이 읽어 본 뒤 승인해요.</p>
       </header>
       <AdminGate check={async (token) => void (await fetchScreens(APP_IDS[0], token))}>
-        {(token) => <Review token={token} />}
+        {(token) => <Tabs token={token} />}
       </AdminGate>
+    </div>
+  );
+}
+
+type Tab = "transfer" | "routes";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "transfer", label: "이체 연결표" },
+  { id: "routes", label: "경로 연결표" },
+];
+
+/** [이체 연결표 | 경로 연결표]: the transfer guide's element mapping, or menu finding's routes. */
+function Tabs({ token }: { token: string }) {
+  const [tab, setTab] = useState<Tab>("transfer");
+  return (
+    <div className="flex flex-col gap-6">
+      <div role="tablist" aria-label="연결표 종류" className="flex gap-2 border-b-2 border-stone-200">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            className={`min-h-11 px-4 font-bold ${tab === t.id ? "border-b-4 border-stone-900 text-stone-900" : "text-stone-500"}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>
+        {tab === "transfer" ? <Review token={token} /> : <RouteReview token={token} />}
+      </div>
     </div>
   );
 }
