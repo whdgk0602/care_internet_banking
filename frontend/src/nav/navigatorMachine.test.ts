@@ -98,6 +98,27 @@ describe("navigatorMachine", () => {
     expect(types()).toEqual(["nav_started", "nav_off_path", "nav_recovered"]);
   });
 
+  it("counts reaching the destination straight from a detour as recovered", () => {
+    const { nav, types } = setup();
+    nav.update(HOME);
+    nav.update(EMPTY);
+    nav.update(HISTORY);
+    expect(types()).toEqual(["nav_started", "nav_off_path", "nav_recovered", "nav_arrived"]);
+  });
+
+  it("counts a detour interrupted by a popup once, and its return as recovered", () => {
+    const { nav, types } = setup();
+    nav.update(HOME);
+    nav.update(EMPTY);
+    nav.update(HOME_POPUP);
+    nav.update(EMPTY);
+    nav.update(HOME_POPUP);
+    const s = nav.update(HOME);
+    expect(s.offPathCount).toBe(1);
+    expect(types().filter((t) => t === "nav_off_path")).toHaveLength(1);
+    expect(types().filter((t) => t === "nav_recovered")).toHaveLength(1);
+  });
+
   it("points at the home tab when an off-route screen has no back button", () => {
     const { nav } = setup();
     const s = nav.update({ title: "상품", popup: false, refs: ["@button:예금", "@button:홈", "@button:조회"] });

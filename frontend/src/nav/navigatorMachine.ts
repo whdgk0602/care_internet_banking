@@ -50,6 +50,16 @@ export function createNavigator(opts: { route: NavRoute; emit: NavEmit }): Navig
   const listeners = new Set<(s: NavState) => void>();
   let state: NavState = { kind: "waiting", pointRef: null, text: "", taps: 0, offPathCount: 0 };
   let started = false;
+  /** Off the route since the last route screen, popups in between included. */
+  let lost = false;
+
+  /** Back on the route or at the destination after a detour. */
+  function found() {
+    if (lost) {
+      lost = false;
+      emit("nav_recovered");
+    }
+  }
 
   function set(patch: Partial<NavState>): NavState {
     state = { ...state, ...patch };
@@ -80,19 +90,21 @@ export function createNavigator(opts: { route: NavRoute; emit: NavEmit }): Navig
     if (previous === "popup") emit("nav_popup_closed");
 
     if (now.title === route.targetScreen) {
+      found();
       emit("nav_arrived", String(state.taps));
       return set({ kind: "arrived", pointRef: null, text: `찾았어요! 여기가 ${withCopula(route.targetScreen)}.` });
     }
 
     const index = stepIndexOf(now.title);
     if (index >= 0) {
-      if (previous === "offPath") emit("nav_recovered");
+      found();
       const ref = route.steps[index].elementRef;
       return set({ kind: "onPath", pointRef: ref, text: clueText(clueOf(ref), nameOf(ref)) });
     }
 
-    const offPathCount = previous === "offPath" ? state.offPathCount : state.offPathCount + 1;
-    if (previous !== "offPath") emit("nav_off_path", now.title);
+    const offPathCount = lost ? state.offPathCount : state.offPathCount + 1;
+    if (!lost) emit("nav_off_path", now.title);
+    lost = true;
     return set({ kind: "offPath", ...wayBack(now.refs), offPathCount });
   }
 

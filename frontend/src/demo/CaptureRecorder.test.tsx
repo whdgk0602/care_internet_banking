@@ -240,6 +240,36 @@ describe("CaptureRecorder links between screens", () => {
     expect(await sendAndGetTransitions()).toEqual([]);
   });
 
+  it("drops a tap made before the screen it was on was recorded, instead of a link the server rejects", async () => {
+    sessionStorage.setItem(ADMIN_TOKEN_KEY, "dev-admin");
+    vi.mocked(putScreens).mockResolvedValue({ count: 2 });
+    function ThreeScreens() {
+      const [at, setAt] = useState(0);
+      const titles = ["홈", "전체메뉴", "입출금내역"];
+      return (
+        <div>
+          <h1>{titles[at]}</h1>
+          {at === 0 && <button type="button" onClick={() => setAt(1)}>전체메뉴</button>}
+          {at === 1 && <button type="button" onClick={() => setAt(2)}>입출금내역</button>}
+          {at === 2 && <button type="button">조회하기</button>}
+        </div>
+      );
+    }
+    render(
+      <>
+        <CaptureRecorder appId="neulbom-bank" />
+        <ThreeScreens />
+      </>,
+    );
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "전체메뉴" }));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "입출금내역" })); // within the settle time
+    await settle();
+    const links = (await sendAndGetTransitions()) ?? [];
+    expect(links).not.toContainEqual(expect.objectContaining({ from: 0, elementRef: "@button:입출금내역" }));
+  });
+
   it("records the same link once", async () => {
     await capture();
     for (let i = 0; i < 2; i++) {

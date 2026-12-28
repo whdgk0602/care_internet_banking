@@ -64,9 +64,22 @@ function rawName(el: HTMLElement): string {
   return spokenText(el);
 }
 
+/**
+ * Hidden by an attribute or by display:none on it or an ancestor. Next keeps recently visited pages
+ * mounted under display:none, so their buttons and popups are in the document but not on screen.
+ */
+function isHidden(el: Element): boolean {
+  if (el.closest("[hidden], [aria-hidden='true']")) return true;
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    if (node instanceof HTMLElement && node.style.display === "none") return true;
+    if (getComputedStyle(node).display === "none") return true;
+  }
+  return false;
+}
+
 function isExcluded(el: HTMLElement): boolean {
   if (el.closest("[data-guide-ui]")) return true;
-  if (el.closest("[hidden], [aria-hidden='true']")) return true;
+  if (isHidden(el)) return true;
   // Keys of a number pad belong to their field: the field is the one element to point at.
   return el.parentElement?.closest("[data-guide-value]") != null;
 }
@@ -92,7 +105,9 @@ function collect(root: ParentNode): Located[] {
 export function takeSnapshot(root: ParentNode = document): ScreenSnapshot {
   const dialog = openDialog(root);
   const titleRoot = dialog ?? root;
-  const heading = titleRoot.querySelector("h1") ?? titleRoot.querySelector("h2");
+  const shown = (selector: string) =>
+    [...titleRoot.querySelectorAll<HTMLElement>(selector)].find((h) => !isHidden(h)) ?? null;
+  const heading = shown("h1") ?? shown("h2");
   const snapshot: ScreenSnapshot = {
     title: heading ? sanitizeText(heading.textContent ?? "") : "",
     elements: collect(root).map(({ el, ref, role, name }) => {
@@ -107,7 +122,7 @@ export function takeSnapshot(root: ParentNode = document): ScreenSnapshot {
 /** A modal dialog that is showing (not hidden), if any: a popup over the screen. */
 function openDialog(root: ParentNode): HTMLElement | null {
   for (const el of root.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')) {
-    if (!el.closest("[hidden], [aria-hidden='true']")) return el;
+    if (!isHidden(el)) return el;
   }
   return null;
 }

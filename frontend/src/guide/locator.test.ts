@@ -152,3 +152,23 @@ describe("findGuideElement", () => {
     expect(findGuideElement("@button:없음")).toBeNull();
   });
 });
+
+describe("pages kept hidden by the router", () => {
+  // Next keeps recently visited pages mounted under display:none; they are not on screen.
+  const hiddenPage = `
+    <div style="display: none !important">
+      <section><h1>홈</h1><button>뒤로 가기</button>
+        <div role="dialog" aria-modal="true"><h2>이벤트 안내</h2><button>닫기</button></div>
+      </section>
+    </div>`;
+
+  it("ignores a hidden page's dialog and buttons", () => {
+    document.body.innerHTML = `${hiddenPage}<main><h1>상품</h1><button>홈</button></main>`;
+    const snapshot = takeSnapshot();
+    expect(snapshot.popup).toBeUndefined();
+    expect(snapshot.title).toBe("상품");
+    expect(snapshot.elements.map((e) => e.ref)).toEqual(["@button:홈"]);
+    expect(locate("@button:뒤로 가기")).toBeNull();
+    expect(locate("@button:닫기")).toBeNull();
+  });
+});

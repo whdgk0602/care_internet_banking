@@ -18,6 +18,7 @@ import com.firststep.screen.AppScreen;
 import com.firststep.screen.ScreenService;
 import com.firststep.screen.ScreenSnapshot;
 import com.firststep.screen.ScreenTransition;
+import com.firststep.screen.SnapshotElement;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
@@ -85,7 +86,8 @@ public class NavMappingService {
             aiCalls++;
         }
 
-        List<RouteFinder.Screen> map = captured.stream().map(s -> new RouteFinder.Screen(s.getTitle(), s.isPopup())).toList();
+        List<RouteFinder.Screen> map = captured.stream().map(s -> new RouteFinder.Screen(s.getTitle(), s.isPopup(),
+                s.getElements() == null ? null : s.getElements().stream().map(SnapshotElement::ref).collect(Collectors.toSet()))).toList();
         List<ScreenTransition> links = screens.transitions(appId);
         Set<String> titles = visible.stream().map(ScreenForAi::title).collect(Collectors.toSet());
         List<NavRoute> routes = new ArrayList<>();

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BackendGate } from "@/components/BackendGate";
 import { FindRoute } from "@/nav/FindRoute";
+import { FreshOnNavigate } from "@/nav/FreshOnNavigate";
 
 export const metadata: Metadata = {
   title: "은행 연습장 · 메뉴 찾기",
@@ -17,9 +18,11 @@ async function FindFromRequest({ params, searchParams }: Props) {
   const { destination } = await params;
   const by = (await searchParams).by;
   return (
-    <BackendGate>
-      <FindRoute destination={destination} method={Array.isArray(by) ? by[0] : by} />
-    </BackendGate>
+    <FreshOnNavigate>
+      <BackendGate>
+        <FindRoute destination={destination} method={Array.isArray(by) ? by[0] : by} />
+      </BackendGate>
+    </FreshOnNavigate>
   );
 }
 

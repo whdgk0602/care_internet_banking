@@ -2,6 +2,7 @@ package com.firststep.nav;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import com.firststep.screen.ScreenTransition;
 import org.junit.jupiter.api.Test;
@@ -80,5 +81,36 @@ class RouteFinderTest {
         assertThat(RouteFinder.find(SCREENS, LINKS, "없는 화면")).isEmpty();
         assertThat(RouteFinder.find(List.of(), List.of(), "홈")).isEmpty();
         assertThat(RouteFinder.find(List.of(popup("이벤트 안내")), List.of(), "이벤트 안내")).isEqualTo(Optional.empty());
+    }
+
+    private static RouteFinder.Screen screen(String title, String... refs) {
+        return new RouteFinder.Screen(title, false, Set.of(refs));
+    }
+
+    @Test
+    void neverRoutesThroughABackLink() {
+        // ← on 전체메뉴 went to 이체하기 only because 이체하기 came before; from 홈 it would go back to 홈.
+        List<RouteFinder.Screen> screens = List.of(screen("홈"), screen("이체하기"), screen("전체메뉴"));
+        List<ScreenTransition> links = List.of(link(0, "@button:전체메뉴", 2), link(2, "@button:뒤로 가기", 1));
+        assertThat(RouteFinder.find(screens, links, "이체하기")).isEmpty();
+    }
+
+    @Test
+    void usesOnlyButtonsOnEveryCaptureOfAScreen() {
+        // '지로/공과금' shows on 메뉴 검색 only after typing: arriving there, it is not on screen.
+        List<RouteFinder.Screen> screens = List.of(
+                screen("홈", "@button:메뉴 검색", "@button:전체메뉴"),
+                screen("메뉴 검색", "@textbox:검색어"),
+                screen("메뉴 검색", "@textbox:검색어", "@button:지로/공과금"),
+                screen("지로/공과금", "@button:납부하기"),
+                screen("전체메뉴", "@button:지로/공과금"));
+        List<ScreenTransition> links = List.of(
+                link(0, "@button:메뉴 검색", 1),
+                link(2, "@button:지로/공과금", 3),
+                link(0, "@button:전체메뉴", 4),
+                link(4, "@button:지로/공과금", 3));
+        assertThat(RouteFinder.find(screens, links, "지로/공과금")).contains(List.of(
+                new NavStep("홈", "@button:전체메뉴"),
+                new NavStep("전체메뉴", "@button:지로/공과금")));
     }
 }

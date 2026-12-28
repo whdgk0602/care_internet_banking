@@ -8,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 import com.firststep.screen.ScreenTransition;
 
@@ -17,11 +19,20 @@ import com.firststep.screen.ScreenTransition;
  * of a route; the navigator handles them as they come. The route is the shortest by taps, and among
  * equals the one made of links captured first, so the same map always gives the same route.
  * Nothing here is guessed: every step is a link someone actually tapped while capturing.
+ * Two kinds of captured link are left out because a person could not follow them: a back button
+ * (where it leads depends on where they came from), and a button some capture of the screen did not
+ * show (a search result appears only after typing, so arriving there it is not on screen).
  */
 public final class RouteFinder {
 
-    /** One captured screen as the map sees it; list index = capture seq. */
-    public record Screen(String title, boolean popup) {
+    /**
+     * One captured screen as the map sees it; list index = capture seq. refs are the elements it showed,
+     * or null when unknown (then any captured link from it counts).
+     */
+    public record Screen(String title, boolean popup, Set<String> refs) {
+        public Screen(String title, boolean popup) {
+            this(title, popup, null);
+        }
     }
 
     private record Place(String title, boolean popup) {
@@ -29,6 +40,9 @@ public final class RouteFinder {
 
     private record Edge(Place to, NavStep step) {
     }
+
+    /** Names a back button goes by: where it leads depends on the way the person came. */
+    private static final Pattern BACK = Pattern.compile("^@[a-z]+:(뒤로( 가기)?|이전( 화면)?|back)(#\\d+)?$", Pattern.CASE_INSENSITIVE);
 
     private RouteFinder() {
     }
@@ -43,6 +57,13 @@ public final class RouteFinder {
             return Optional.of(List.of());
         }
 
+        Map<Place, List<Set<String>>> shown = new HashMap<>();
+        for (Screen s : screens) {
+            if (s.refs() != null) {
+                shown.computeIfAbsent(placeOf(s), k -> new ArrayList<>()).add(s.refs());
+            }
+        }
+
         Map<Place, List<Edge>> edges = new LinkedHashMap<>();
         for (ScreenTransition link : links) {
             if (link.from() < 0 || link.from() >= screens.size() || link.to() < 0 || link.to() >= screens.size()) {
@@ -50,7 +71,10 @@ public final class RouteFinder {
             }
             Place from = placeOf(screens.get(link.from()));
             Place to = placeOf(screens.get(link.to()));
-            if (from.popup() || to.popup() || from.equals(to)) {
+            if (from.popup() || to.popup() || from.equals(to) || BACK.matcher(link.elementRef()).matches()) {
+                continue;
+            }
+            if (!shown.getOrDefault(from, List.of()).stream().allMatch(refs -> refs.contains(link.elementRef()))) {
                 continue;
             }
             edges.computeIfAbsent(from, k -> new ArrayList<>()).add(new Edge(to, new NavStep(from.title(), link.elementRef())));

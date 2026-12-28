@@ -42,6 +42,8 @@ export function CaptureRecorder({ appId }: { appId: string }) {
   /** The links between screens, the app's map: which tap on which screen led where. */
   const links = useRef<ScreenTransition[]>([]);
   const current = useRef<number | null>(null);
+  /** The recorded screens by index, readable at tap time (the state above updates later). */
+  const byIndex = useRef<ScreenSnapshot[]>([]);
   /** The last tap on an element, waiting to see which screen it leads to. */
   const pendingTap = useRef<{ from: number; ref: string } | null>(null);
 
@@ -53,6 +55,7 @@ export function CaptureRecorder({ appId }: { appId: string }) {
     if (index === undefined) {
       index = seen.current.size;
       seen.current.set(key, index);
+      byIndex.current = [...byIndex.current, snapshot];
       setScreens((prev) => [...prev, snapshot]);
     }
     const tap = pendingTap.current;
@@ -84,7 +87,11 @@ export function CaptureRecorder({ appId }: { appId: string }) {
       const target = e.target instanceof Element ? e.target : null;
       if (!target || target.closest("[data-guide-ui]") || current.current === null) return;
       const ref = refOf(target);
-      if (ref) pendingTap.current = { from: current.current, ref };
+      if (!ref) return;
+      // A tap faster than the settle time lands on a screen not recorded yet: its link would name the
+      // wrong screen (and the server would refuse the whole upload), so it is left out.
+      const on = byIndex.current[current.current];
+      pendingTap.current = on?.elements.some((e) => e.ref === ref) ? { from: current.current, ref } : null;
     };
     document.addEventListener("click", onClick, true);
     schedule();
@@ -97,6 +104,7 @@ export function CaptureRecorder({ appId }: { appId: string }) {
 
   const restart = () => {
     seen.current = new Map();
+    byIndex.current = [];
     links.current = [];
     current.current = null;
     pendingTap.current = null;
